@@ -157,7 +157,9 @@ async fn ws_upgrade(
     Query(query): Query<WsQuery>,
 ) -> Response {
     let player = query.player.trim().to_string();
-    if player.is_empty() || player.len() > 64 {
+    // Bot seats are told apart by their `bot:` id prefix, so a client can't
+    // claim one.
+    if player.is_empty() || player.len() > 64 || player.starts_with("bot:") {
         return (StatusCode::BAD_REQUEST, "Invalid player id").into_response();
     }
     let name = clean_name(&query.name);
@@ -232,11 +234,8 @@ fn handle_client_message(table: &TableHandle, player: &str, name: &str, text: &s
         }
         ClientMsg::Stand => t.stand(player, now),
         ClientMsg::SitIn => t.sit_in(player, now),
-        ClientMsg::AddBot => t.add_bot(now),
-        ClientMsg::RemoveBots => {
-            t.remove_bots(now);
-            Ok(())
-        }
+        ClientMsg::AddBot => t.add_bot(player, now),
+        ClientMsg::RemoveBots => t.remove_bots(player, now),
         ClientMsg::Act { action } => t.act(player, action, now),
         ClientMsg::Chat { text } => {
             let text: String = text.trim().chars().take(300).collect();
