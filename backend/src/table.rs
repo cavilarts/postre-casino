@@ -225,6 +225,11 @@ impl Table {
 
     pub fn stand(&mut self, player_id: &str, now: Instant) -> Result<(), String> {
         let idx = self.seat_of(player_id).ok_or("You are not seated")?;
+        // Already on the way out (stood mid-hand): the seat goes when the
+        // hand ends, so a second `stand` has nothing left to do.
+        if self.seat(idx).leaving {
+            return Ok(());
+        }
         let name = self.seat_name(idx);
         self.leave_seat(idx, &name, now);
         if !self.has_humans() {
@@ -1753,6 +1758,20 @@ mod tests {
         let shorty_won: u64 =
             t.awards.iter().filter(|a| a.seat == shorty).map(|a| a.amount).sum();
         assert_eq!(left + shorty_won, start, "only the leaver's winnings leave with them");
+    }
+
+    #[test]
+    fn standing_twice_mid_hand_logs_the_departure_once() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 3, now);
+        t.tick(now + NEXT_HAND_DELAY);
+        assert!(t.stage.is_betting());
+        t.stand("p0", now).unwrap();
+        assert!(t.seat(0).leaving);
+        t.stand("p0", now).unwrap();
+        let departures = t.log.iter().filter(|l| l.ends_with("leaves the table")).count();
+        assert_eq!(departures, 1);
     }
 
     #[test]
