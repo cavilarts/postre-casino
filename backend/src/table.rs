@@ -832,8 +832,12 @@ impl Table {
     fn next_to_act(&self) -> Option<usize> {
         let cb = self.current_bet;
         let able = self.seats.iter().flatten().filter(|s| s.can_act()).count();
+        // With nobody left to bet against, the last seat with chips only acts
+        // to match a live bet bigger than its own; the price alone can be more
+        // than anyone put in, as with a big blind posted short.
+        let top = self.seats.iter().flatten().filter(|s| s.live()).map(|s| s.bet).max().unwrap_or(0);
         self.next_seat(self.action_from, |s| {
-            s.can_act() && (!s.acted || s.bet < cb) && !(able <= 1 && s.bet >= cb)
+            s.can_act() && (!s.acted || s.bet < cb) && !(able <= 1 && s.bet >= top)
         })
     }
 
@@ -937,7 +941,9 @@ impl Table {
         let bb_pay = big.min(self.seat(bb).stack);
         self.commit(bb, big);
         self.push_log(format!("{bb_name} posts big blind {bb_pay}"));
-        self.current_bet = self.seat(sb).bet.max(self.seat(bb).bet);
+        // A big blind posted short (all-in for less) still sets the full price,
+        // so the call and minimum raise don't shrink for everyone else.
+        self.current_bet = big;
         self.min_raise = big;
 
         let order: Vec<usize> = (1..=n)
@@ -1311,6 +1317,48 @@ mod tests {
         act_as(&mut t, Action::Call, now).unwrap();
         assert_eq!(t.to_act, Some(a));
         assert!(actions_for(&t, a, now).can_raise);
+    }
+
+    #[test]
+    fn short_big_blind_keeps_the_full_call_price_and_min_raise() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 3, now);
+        // The first hand puts the button on seat 0, so seat 2 posts the big blind.
+        t.seat_mut(2).stack = 3;
+        let start = total_chips(&t);
+        t.tick(now + NEXT_HAND_DELAY);
+        assert_eq!((t.button, t.seat(2).bet), (Some(0), 3));
+        assert!(t.seat(2).all_in);
+        assert_eq!(t.current_bet, 10);
+        assert_eq!(t.min_raise, 10);
+
+        assert_eq!(t.to_act, Some(0));
+        let view = actions_for(&t, 0, now);
+        assert_eq!((view.to_call, view.min_raise_to), (10, 20));
+        act_as(&mut t, Action::Call, now).unwrap();
+        assert_eq!(t.to_act, Some(1));
+        assert_eq!(actions_for(&t, 1, now).to_call, 5, "the small blind completes to 10");
+        act_as(&mut t, Action::Call, now).unwrap();
+        assert_eq!(t.stage, Stage::Flop);
+        let pot: u64 = t.seats.iter().flatten().map(|s| s.invested).sum();
+        assert_eq!(pot, 23);
+        assert_eq!(total_chips(&t), start);
+    }
+
+    #[test]
+    fn short_big_blind_heads_up_leaves_the_covering_small_blind_nothing_to_do() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 2, now);
+        // Heads-up the button (seat 0) posts the small blind, seat 1 the big.
+        t.seat_mut(1).stack = 3;
+        let start = total_chips(&t);
+        t.tick(now + NEXT_HAND_DELAY);
+        assert_eq!(t.stage, Stage::Showdown, "both covered, the board runs out");
+        assert_eq!(t.board.len(), 5);
+        let left: u64 = t.seats.iter().flatten().map(|s| s.stack).sum();
+        assert_eq!(left, start, "the small blind's extra 2 comes back");
     }
 
     #[test]
