@@ -17,6 +17,8 @@ import { remainingFraction, secondsRemaining } from "../utils/time";
 
 const TABLE_CLOSED = "This table has closed. Tables close after sitting empty for a while.";
 const CONNECTION_LOST = "Lost connection to the table. Reload the page to try again.";
+const OFFLINE = "Reconnecting to the table. Try again in a moment.";
+const LEAVING = "Standing up once the connection is back. Press Lobby again to leave now.";
 /** Reconnect attempts in a row without the socket opening before giving up. */
 const MAX_RETRIES = 6;
 
@@ -38,6 +40,8 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
   const [deadline, setDeadline] = createSignal<number | null>(null);
   const [copied, setCopied] = createSignal(false);
   const [dealing, setDealing] = createSignal(false);
+  /** "← Lobby" pressed while reconnecting: stand up as soon as the socket opens, then leave. */
+  const [leaving, setLeaving] = createSignal(false);
 
   let socket: WebSocket | null = null;
   let toastTimer: number | undefined;
@@ -47,11 +51,17 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
   let shoeEl: HTMLElement | undefined;
   let lastHand = -1;
   let lastBoard = 0;
+  /** Skips the backoff wait and reconnects now; set while a retry is pending. */
+  let retryNow: (() => void) | undefined;
 
-  const send = (message: ClientMessage) => {
-    if (socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify(message));
+  /** Sends to the server, or says why it can't. Returns whether it was sent. */
+  const send = (message: ClientMessage): boolean => {
+    if (socket?.readyState !== WebSocket.OPEN) {
+      notify(OFFLINE);
+      return false;
     }
+    socket.send(JSON.stringify(message));
+    return true;
   };
 
   const notify = (text: string) => {
@@ -95,7 +105,15 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
         setFatal(CONNECTION_LOST);
         return;
       }
-      retry = window.setTimeout(reconnect, retryDelay(failures));
+      const run = () => {
+        retryNow = undefined;
+        reconnect();
+      };
+      retry = window.setTimeout(run, retryDelay(failures));
+      retryNow = () => {
+        clearTimeout(retry);
+        run();
+      };
     };
 
     const connect = () => {
@@ -103,7 +121,12 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
       socket = ws;
       ws.onopen = () => {
         failures = 0;
+        retryNow = undefined;
         setConnected(true);
+        if (leaving()) {
+          ws.send(JSON.stringify({ type: "stand" } satisfies ClientMessage));
+          props.navigate("/");
+        }
       };
       ws.onmessage = event => {
         const message = JSON.parse(event.data) as ServerMessage;
@@ -197,7 +220,16 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
 
   const leave = () => {
     const v = view();
-    if (v && v.you !== null) send({ type: "stand" });
+    const seated = v !== null && v.you !== null;
+    // A stand sent now would be dropped and the seat kept, so wait for the
+    // connection unless this is the second press.
+    if (seated && !connected() && !leaving()) {
+      setLeaving(true);
+      notify(LEAVING);
+      retryNow?.();
+      return;
+    }
+    if (seated && connected()) send({ type: "stand" });
     props.navigate("/");
   };
 
@@ -205,6 +237,8 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
     label: string;
     run: (viaMenu?: boolean) => void;
     title?: string;
+    /** Needs the server, so it is disabled while reconnecting. */
+    online?: boolean;
   }
 
   /** Table actions: a row of buttons on desktop, the ⋯ menu below `lg`. */
@@ -214,11 +248,11 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
     const canManageBots = !!v && v.you !== null && !v.seats[v.you]?.leaving;
     return [
       { label: copied() ? "Link copied" : "Invite friends", run: copyInvite, title: inviteUrl() } as TableAction,
-      ...(canManageBots ? [{ label: "+ Bot", run: () => send({ type: "addBot" }) }] : []),
+      ...(canManageBots ? [{ label: "+ Bot", run: () => send({ type: "addBot" }), online: true }] : []),
       ...(canManageBots && v.seats.some(s => s?.isBot)
-        ? [{ label: "Remove bots", run: () => send({ type: "removeBots" }) }]
+        ? [{ label: "Remove bots", run: () => send({ type: "removeBots" }), online: true }]
         : []),
-      ...(v && v.you !== null ? [{ label: "Stand up", run: () => send({ type: "stand" }) }] : []),
+      ...(v && v.you !== null ? [{ label: "Stand up", run: () => send({ type: "stand" }), online: true }] : []),
     ];
   };
 
@@ -245,8 +279,12 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
   return (
     <div class="flex min-h-[100dvh] flex-col gap-3 px-5 pt-4 pb-6 lg:h-[100dvh] lg:min-h-0 lg:gap-2 lg:overflow-hidden lg:px-4 lg:pt-2.5 lg:pb-3">
       <header class="mx-auto flex w-full max-w-[1280px] items-center gap-4 max-lg:gap-2.5 lg:flex-none">
-        <button class={`${GHOST_BTN} flex-none max-lg:px-2`} onClick={leave} aria-label="Back to lobby">
-          ← <span class="max-sm:hidden">Lobby</span>
+        <button
+          class={`${GHOST_BTN} flex-none max-lg:px-2`}
+          onClick={leave}
+          aria-label={leaving() ? "Leave now without standing up" : "Back to lobby"}
+        >
+          ← <span class="max-sm:hidden">{leaving() ? "Leaving…" : "Lobby"}</span>
         </button>
         <div class="flex min-w-0 flex-1 flex-col gap-1.5 max-lg:gap-1">
           <h1 class="truncate text-sm max-sm:text-xs">{view()?.name ?? "Table"}</h1>
@@ -268,7 +306,12 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
           </span>
           <For each={tableActions()}>
             {action => (
-              <button class={`${GHOST_BTN} max-lg:hidden`} onClick={() => action.run()} title={action.title}>
+              <button
+                class={`${GHOST_BTN} max-lg:hidden`}
+                onClick={() => action.run()}
+                title={action.title}
+                disabled={action.online && !connected()}
+              >
                 {action.label}
               </button>
             )}
@@ -300,6 +343,7 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
                     <button
                       class={`${GHOST_BTN} w-full text-left`}
                       title={action.title}
+                      disabled={action.online && !connected()}
                       onClick={() => {
                         action.run(true);
                         closeMenu(true);
@@ -401,7 +445,7 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
                         view={view()!}
                         secondsLeft={secondsLeft()}
                         fraction={turnFraction()}
-                        canSit={view()!.you === null && view()!.seats[seat] === null}
+                        canSit={connected() && view()!.you === null && view()!.seats[seat] === null}
                         onSit={sit}
                       />
                     )}
@@ -425,11 +469,12 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
                 hole={view()!.you !== null ? (view()!.seats[view()!.you!]?.hole ?? []) : []}
                 handName={view()!.yourHand}
                 onAct={act}
+                disabled={!connected()}
               />
             ) : view()!.you !== null && view()!.seats[view()!.you!]?.sittingOut ? (
               <div class="flex items-center justify-center gap-3 p-1.5 text-center text-2xl text-cream [text-shadow:2px_2px_0_var(--color-wood-dark)] max-sm:flex-col max-sm:gap-1.5 lg:p-0.5 lg:text-[22px]">
                 <span>You're sitting out after missing your turn.</span>
-                <button class={BTN} onClick={() => send({ type: "sitIn" })}>
+                <button class={BTN} onClick={() => send({ type: "sitIn" })} disabled={!connected()}>
                   Sit back in
                 </button>
               </div>
@@ -460,6 +505,7 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
             chat={view()!.chat}
             viewers={view()!.viewers}
             onChat={text => send({ type: "chat", text })}
+            disabled={!connected()}
           />
         </div>
       )}
