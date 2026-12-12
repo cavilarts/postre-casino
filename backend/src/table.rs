@@ -621,7 +621,9 @@ impl Table {
         if self.stage.is_betting() {
             return;
         }
-        if self.can_deal(now) {
+        // After a showdown the timer runs even when no hand can follow: the
+        // result stays up for the delay, then `start_hand` clears the table.
+        if self.can_deal(now) || self.stage == Stage::Showdown {
             if self.next_hand_at.is_none() {
                 self.next_hand_at = Some(now + NEXT_HAND_DELAY);
             }
@@ -902,11 +904,17 @@ impl Table {
         let players: Vec<usize> = (0..n)
             .filter(|&i| self.seats[i].as_ref().is_some_and(|s| s.in_hand))
             .collect();
-        // A human can go away between scheduling and dealing.
-        if players.len() < 2 || players.iter().all(|&i| self.is_bot(i)) {
+        // A human can go away between scheduling and dealing, and a showdown
+        // schedules this even when no hand can follow. Either way, go back to
+        // waiting with the last hand's board, awards and cards cleared.
+        if !self.can_deal(now) {
             for seat in self.seats.iter_mut().flatten() {
                 seat.in_hand = false;
             }
+            self.stage = Stage::Waiting;
+            self.board.clear();
+            self.awards.clear();
+            self.reveal = false;
             return;
         }
 
@@ -1554,6 +1562,71 @@ mod tests {
     }
 
     #[test]
+    fn table_returns_to_waiting_after_the_winner_stands() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 2, now);
+        t.tick(now + NEXT_HAND_DELAY);
+        let now = now + NEXT_HAND_DELAY;
+        act_as(&mut t, Action::Fold, now).unwrap();
+        assert_eq!(t.stage, Stage::Showdown);
+        let winner = t.awards[0].seat;
+        t.stand(&format!("p{winner}"), now).unwrap();
+
+        t.tick(now + NEXT_HAND_DELAY / 2);
+        assert_eq!(t.stage, Stage::Showdown, "the result stays up for the delay");
+        t.tick(now + NEXT_HAND_DELAY);
+        assert_eq!(t.stage, Stage::Waiting);
+        assert!(t.awards.is_empty(), "no award names the emptied seat");
+        assert!(t.board.is_empty());
+        assert!(t.next_hand_at.is_none());
+
+        t.tick(now + Duration::from_secs(600));
+        assert_eq!(t.stage, Stage::Waiting, "and it stays waiting");
+    }
+
+    #[test]
+    fn a_bust_clears_the_revealed_cards_once_no_hand_can_follow() {
+        let start = Instant::now();
+        let now = start + NEXT_HAND_DELAY;
+        // Two equal stacks all-in: one busts unless they split, so deal again on a split.
+        let mut t = (0..50)
+            .map(|_| {
+                let mut t = table(6);
+                sit_all(&mut t, 2, start);
+                t.tick(now);
+                act_as(&mut t, Action::AllIn, now).unwrap();
+                act_as(&mut t, Action::Call, now).unwrap();
+                t
+            })
+            .find(|t| t.seats.iter().flatten().any(|s| s.stack == 0))
+            .expect("someone busts within 50 all-ins");
+        assert_eq!(t.stage, Stage::Showdown);
+        assert!(t.reveal);
+        t.tick(now + NEXT_HAND_DELAY);
+        assert_eq!(t.stage, Stage::Waiting);
+        assert!(!t.reveal);
+        assert!(t.board.is_empty());
+        assert!(t.awards.is_empty());
+        assert!(t.seats.iter().flatten().all(|s| s.hole.is_empty()), "nobody's cards stay face up");
+    }
+
+    #[test]
+    fn a_player_sitting_down_during_the_last_showdown_starts_a_hand() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 2, now);
+        t.tick(now + NEXT_HAND_DELAY);
+        let now = now + NEXT_HAND_DELAY;
+        act_as(&mut t, Action::Fold, now).unwrap();
+        t.stand("p1", now).unwrap();
+        t.connect("p2", now);
+        t.sit("p2", "P2", Look::default(), 2, now).unwrap();
+        t.tick(now + NEXT_HAND_DELAY);
+        assert_eq!(t.stage, Stage::Preflop);
+    }
+
+    #[test]
     fn no_hand_is_dealt_while_nobody_is_connected() {
         let now = Instant::now();
         let mut t = table(6);
@@ -1656,7 +1729,7 @@ mod tests {
         }
         now += NEXT_HAND_DELAY;
         t.tick(now);
-        assert_eq!(t.stage, Stage::Showdown, "one player left can't start a hand");
+        assert_eq!(t.stage, Stage::Waiting, "one player left can't start a hand");
 
         t.disconnect("p0", now);
         t.connect("p0", now);
