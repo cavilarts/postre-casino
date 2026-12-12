@@ -52,6 +52,8 @@ export interface Award {
 export interface ChatMessage {
   name: string;
   text: string;
+  /** Sent by someone without a seat at the table. */
+  spectator: boolean;
 }
 
 export interface TableView extends Omit<TableSummary, "players"> {

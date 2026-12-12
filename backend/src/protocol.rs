@@ -98,6 +98,8 @@ pub struct Award {
 pub struct ChatMessage {
     pub name: String,
     pub text: String,
+    /// Sent by someone without a seat at the table.
+    pub spectator: bool,
 }
 
 #[derive(Serialize)]

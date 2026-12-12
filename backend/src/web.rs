@@ -242,7 +242,7 @@ fn handle_client_message(table: &TableHandle, player: &str, name: &str, text: &s
             if text.is_empty() {
                 return Err("Message is empty".into());
             }
-            t.chat(name, &text);
+            t.chat(player, name, &text);
             Ok(())
         }
     }

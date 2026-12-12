@@ -398,13 +398,21 @@ impl Table {
         Ok(())
     }
 
-    pub fn chat(&mut self, name: &str, text: &str) {
+    /// Posts a chat message. A seated sender always chats under their seat
+    /// name, so the name a connection gave can't pass for a player's.
+    /// Everyone else is marked as a spectator.
+    pub fn chat(&mut self, player_id: &str, name: &str, text: &str) {
+        let (name, spectator) = match self.seat_of(player_id) {
+            Some(idx) => (self.seat_name(idx), false),
+            None => (name.to_string(), true),
+        };
         if self.chat.len() == CHAT_CAP {
             self.chat.pop_front();
         }
         self.chat.push_back(ChatMessage {
-            name: name.to_string(),
+            name,
             text: text.to_string(),
+            spectator,
         });
     }
 
@@ -1118,6 +1126,28 @@ mod tests {
 
     fn total_chips(t: &Table) -> u64 {
         t.seats.iter().flatten().map(|s| s.stack + s.invested).sum()
+    }
+
+    #[test]
+    fn seated_chat_uses_seat_name() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 1, now);
+        t.chat("p0", "Someone Else", "hi");
+        let msg = t.chat.back().unwrap();
+        assert_eq!(msg.name, "P0");
+        assert!(!msg.spectator);
+    }
+
+    #[test]
+    fn spectator_chat_is_marked() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 1, now);
+        t.chat("watcher", "P0", "I fold, misclick");
+        let msg = t.chat.back().unwrap();
+        assert_eq!(msg.name, "P0");
+        assert!(msg.spectator);
     }
 
     #[test]
