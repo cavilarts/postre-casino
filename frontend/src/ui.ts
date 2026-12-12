@@ -19,7 +19,7 @@ export const BTN_SMALL =
 export const BTN_PRIMARY = `${BTN_BASE} bg-gold hover:enabled:bg-[#ffc857]`;
 
 export const GHOST_BTN =
-  "cursor-pointer border-[3px] border-wood-dark bg-parchment px-2.5 py-1 text-xl text-ink shadow-[0_4px_0_var(--color-wood-dark)] hover:bg-[#fbf0cf] active:translate-y-[3px] active:shadow-[0_1px_0_var(--color-wood-dark)]";
+  "cursor-pointer border-[3px] border-wood-dark bg-parchment px-2.5 py-1 text-xl text-ink shadow-[0_4px_0_var(--color-wood-dark)] hover:enabled:bg-[#fbf0cf] active:enabled:translate-y-[3px] active:enabled:shadow-[0_1px_0_var(--color-wood-dark)] disabled:cursor-default disabled:opacity-55";
 
 export const ARROW =
   "cursor-pointer border-[3px] border-wood bg-parchment-dark px-2 py-0 text-lg text-ink hover:bg-[#fbf0cf]";

@@ -7,7 +7,10 @@ interface SidebarProps {
   log: string[];
   chat: ChatMessage[];
   viewers: number;
-  onChat: (text: string) => void;
+  /** Returns false when the message couldn't be sent, so the draft is kept. */
+  onChat: (text: string) => boolean;
+  /** Set while the connection is down. */
+  disabled?: boolean;
 }
 
 type Tab = "chat" | "history";
@@ -65,8 +68,7 @@ export function Sidebar(props: SidebarProps) {
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     const text = draft().trim();
-    if (!text) return;
-    props.onChat(text);
+    if (!text || !props.onChat(text)) return;
     setDraft("");
   };
 
@@ -148,7 +150,7 @@ export function Sidebar(props: SidebarProps) {
             value={draft()}
             onInput={e => setDraft(e.currentTarget.value)}
           />
-          <button class={BTN_SMALL} type="submit">
+          <button class={BTN_SMALL} type="submit" disabled={props.disabled}>
             Send
           </button>
         </form>
