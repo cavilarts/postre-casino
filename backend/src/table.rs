@@ -284,15 +284,33 @@ impl Table {
 
     fn seat_bot(&mut self, now: Instant) -> Result<(), String> {
         let seat = self.seats.iter().position(|s| s.is_none()).ok_or("The table is full")?;
-        let bots = self.seats.iter().flatten().filter(|s| s.player_id.starts_with("bot:")).count();
-        let name = BOT_NAMES[bots % BOT_NAMES.len()];
+        let name = self.free_bot_name();
         use rand::Rng;
         let id = format!("bot:{:x}", rand::rng().random::<u64>());
         let look = random_look();
-        self.seats[seat] = Some(Seat::new(&id, name, look, self.config.buy_in));
+        self.seats[seat] = Some(Seat::new(&id, &name, look, self.config.buy_in));
         self.push_log(format!("{name} sat down in seat {}", seat + 1));
         self.schedule_next_hand(now);
         Ok(())
+    }
+
+    /// The first name in `BOT_NAMES` no seated bot is using, so two seats never
+    /// share a name in the log or awards. Past the last name, the list repeats
+    /// with a number ("Ace 2").
+    fn free_bot_name(&self) -> String {
+        let taken: Vec<&str> = self
+            .seats
+            .iter()
+            .flatten()
+            .filter(|s| s.player_id.starts_with("bot:"))
+            .map(|s| s.name.as_str())
+            .collect();
+        (1..)
+            .flat_map(|round| {
+                BOT_NAMES.iter().map(move |n| if round == 1 { n.to_string() } else { format!("{n} {round}") })
+            })
+            .find(|name| !taken.contains(&name.as_str()))
+            .expect("there are more names than seats")
     }
 
     fn clear_bots(&mut self, now: Instant) {
@@ -1662,6 +1680,42 @@ mod tests {
 
         t.remove_bots("p0", now).unwrap();
         assert!(t.seats.iter().flatten().filter(|s| s.player_id.starts_with("bot:")).all(|s| s.folded));
+    }
+
+    fn bot_names(t: &Table) -> Vec<String> {
+        t.seats.iter().flatten().filter(|s| s.player_id.starts_with("bot:")).map(|s| s.name.clone()).collect()
+    }
+
+    #[test]
+    fn a_new_bot_takes_a_name_no_seated_bot_uses() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 1, now);
+        t.add_bot("p0", now).unwrap();
+        t.add_bot("p0", now).unwrap();
+        assert_eq!(bot_names(&t), ["Ace", "Bluff"]);
+
+        // Ace busts and leaves; the next bot must not be a second Bluff.
+        let ace = t.seats.iter().position(|s| s.as_ref().is_some_and(|s| s.name == "Ace")).unwrap();
+        t.seats[ace] = None;
+        t.add_bot("p0", now).unwrap();
+        let mut names = bot_names(&t);
+        names.sort();
+        assert_eq!(names, ["Ace", "Bluff"]);
+    }
+
+    #[test]
+    fn bot_names_stay_unique_past_the_end_of_the_list() {
+        let now = Instant::now();
+        let mut t = table(9);
+        sit_all(&mut t, 1, now);
+        for _ in 0..8 {
+            t.add_bot("p0", now).unwrap();
+        }
+        let names = bot_names(&t);
+        assert_eq!(names[6..], ["Ace 2", "Bluff 2"]);
+        let unique: std::collections::HashSet<_> = names.iter().collect();
+        assert_eq!(unique.len(), names.len());
     }
 
     /// One connected human and two bots, waiting for the first hand.
