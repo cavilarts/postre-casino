@@ -272,7 +272,7 @@ impl Table {
 
     fn require_seated_human(&self, player_id: &str) -> Result<(), String> {
         match self.seat_of(player_id) {
-            Some(idx) if !self.is_bot(idx) => Ok(()),
+            Some(idx) if !self.is_bot(idx) && !self.seat(idx).leaving => Ok(()),
             _ => Err("Take a seat to manage bots".into()),
         }
     }
@@ -335,8 +335,10 @@ impl Table {
         self.schedule_next_hand(now);
     }
 
+    /// Whether a human still holds a seat. A seat whose player stood up
+    /// mid-hand only stays until the hand ends, so it doesn't count.
     pub fn has_humans(&self) -> bool {
-        self.seats.iter().flatten().any(|s| !s.player_id.starts_with("bot:"))
+        self.seats.iter().flatten().any(|s| !s.leaving && !s.player_id.starts_with("bot:"))
     }
 
     fn is_bot(&self, idx: usize) -> bool {
@@ -566,8 +568,12 @@ impl Table {
 
     /// Whether a new hand can be dealt: two players can play and someone is
     /// connected to see it.
+    /// A hand needs two dealable seats, one of them a human: bots never play
+    /// on their own, even while the only human is sitting out or busted.
     fn can_deal(&self, now: Instant) -> bool {
-        !self.connections.is_empty() && self.eligible_count(now) >= 2
+        !self.connections.is_empty()
+            && self.eligible_count(now) >= 2
+            && self.seats.iter().flatten().any(|s| s.dealable(now) && !s.player_id.starts_with("bot:"))
     }
 
     fn push_log(&mut self, msg: String) {
@@ -858,7 +864,11 @@ impl Table {
         let players: Vec<usize> = (0..n)
             .filter(|&i| self.seats[i].as_ref().is_some_and(|s| s.in_hand))
             .collect();
-        if players.len() < 2 {
+        // A human can go away between scheduling and dealing.
+        if players.len() < 2 || players.iter().all(|&i| self.is_bot(i)) {
+            for seat in self.seats.iter_mut().flatten() {
+                seat.in_hand = false;
+            }
             return;
         }
 
@@ -1298,7 +1308,7 @@ mod tests {
     fn bots_play_hands_to_completion() {
         let mut now = Instant::now();
         let mut t = table(6);
-        t.connect("watcher", now);
+        sit_all(&mut t, 1, now);
         for _ in 0..4 {
             t.seat_bot(now).unwrap();
         }
@@ -1306,6 +1316,10 @@ mod tests {
         let mut showdowns = 0;
         for _ in 0..4000 {
             now += Duration::from_millis(250);
+            if t.to_act == Some(0) {
+                let action = if t.current_bet == t.seat(0).bet { Action::Check } else { Action::Fold };
+                t.act("p0", action, now).unwrap();
+            }
             t.tick(now);
             if t.stage == Stage::Showdown {
                 showdowns += 1;
@@ -1428,17 +1442,17 @@ mod tests {
     fn no_hand_is_dealt_while_nobody_is_connected() {
         let now = Instant::now();
         let mut t = table(6);
-        t.connect("watcher", now);
-        for _ in 0..3 {
+        sit_all(&mut t, 1, now);
+        for _ in 0..2 {
             t.seat_bot(now).unwrap();
         }
         assert!(t.next_hand_at.is_some());
-        t.disconnect("watcher", now);
+        t.disconnect("p0", now);
         assert!(t.next_hand_at.is_none());
         t.tick(now + NEXT_HAND_DELAY);
         assert_eq!(t.stage, Stage::Waiting);
 
-        t.connect("watcher", now);
+        t.connect("p0", now);
         t.tick(now + NEXT_HAND_DELAY * 2);
         assert!(t.stage.is_betting());
     }
@@ -1640,5 +1654,84 @@ mod tests {
 
         t.remove_bots("p0", now).unwrap();
         assert!(t.seats.iter().flatten().filter(|s| s.player_id.starts_with("bot:")).all(|s| s.folded));
+    }
+
+    /// One connected human and two bots, waiting for the first hand.
+    fn human_and_two_bots(now: Instant) -> Table {
+        let mut t = table(6);
+        sit_all(&mut t, 1, now);
+        t.add_bot("p0", now).unwrap();
+        t.add_bot("p0", now).unwrap();
+        t
+    }
+
+    #[test]
+    fn bots_do_not_play_while_the_only_human_sits_out() {
+        let now = Instant::now();
+        let mut t = human_and_two_bots(now);
+        t.seat_mut(0).sitting_out_since = Some(now);
+        t.schedule_next_hand(now);
+        assert!(t.next_hand_at.is_none());
+        t.tick(now + NEXT_HAND_DELAY);
+        assert_eq!(t.stage, Stage::Waiting);
+    }
+
+    #[test]
+    fn bots_do_not_play_once_the_only_human_is_busted() {
+        let now = Instant::now();
+        let mut t = human_and_two_bots(now);
+        t.seat_mut(0).stack = 0;
+        t.schedule_next_hand(now);
+        assert!(t.next_hand_at.is_none());
+        t.tick(now + NEXT_HAND_DELAY);
+        assert_eq!(t.stage, Stage::Waiting);
+    }
+
+    #[test]
+    fn bots_do_not_start_a_hand_after_the_only_human_goes_away() {
+        let now = Instant::now();
+        let mut t = human_and_two_bots(now);
+        t.connect("watcher", now);
+        assert!(t.next_hand_at.is_some());
+        t.disconnect("p0", now);
+        // Still scheduled during the grace period, but away by deal time.
+        t.tick(now + NEXT_HAND_DELAY.max(AWAY_GRACE));
+        assert_eq!(t.stage, Stage::Waiting);
+        assert!(t.seats.iter().flatten().all(|s| !s.in_hand));
+    }
+
+    #[test]
+    fn standing_mid_hand_clears_the_bots_and_revokes_bot_controls() {
+        let now = Instant::now();
+        let mut t = human_and_two_bots(now);
+        t.tick(now + NEXT_HAND_DELAY);
+        assert!(t.stage.is_betting());
+        t.stand("p0", now).unwrap();
+        // Everyone folds, so the hand ends at once and the seats empty out.
+        assert!(!t.stage.is_betting(), "the bots don't play on without the human");
+        assert!(
+            t.seats.iter().flatten().all(|s| s.leaving),
+            "nobody keeps a seat, bots included"
+        );
+        t.tick(now + NEXT_HAND_DELAY * 2);
+        assert!(!t.stage.is_betting(), "and no bots-only hand follows");
+        assert!(t.add_bot("p0", now).is_err());
+        assert!(t.remove_bots("p0", now).is_err());
+    }
+
+    #[test]
+    fn a_player_who_stood_mid_hand_cannot_manage_bots() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 3, now);
+        t.add_bot("p0", now).unwrap();
+        t.tick(now + NEXT_HAND_DELAY);
+        assert!(t.stage.is_betting());
+        t.stand("p0", now).unwrap();
+        assert!(t.stage.is_betting(), "the others play on");
+        assert!(t.seat(0).leaving, "the seat stays until the hand ends");
+        assert!(t.add_bot("p0", now).is_err());
+        assert!(t.remove_bots("p0", now).is_err());
+        assert!(t.seats.iter().flatten().any(|s| s.player_id.starts_with("bot:") && !s.folded));
     }
 }

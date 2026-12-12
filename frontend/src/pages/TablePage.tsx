@@ -210,10 +210,12 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
   /** Table actions: a row of buttons on desktop, the ⋯ menu below `lg`. */
   const tableActions = (): TableAction[] => {
     const v = view();
+    // Matches the server: only a seated human who isn't leaving may manage bots.
+    const canManageBots = !!v && v.you !== null && !v.seats[v.you]?.leaving;
     return [
       { label: copied() ? "Link copied" : "Invite friends", run: copyInvite, title: inviteUrl() } as TableAction,
-      ...(v && v.you !== null ? [{ label: "+ Bot", run: () => send({ type: "addBot" }) }] : []),
-      ...(v && v.you !== null && v.seats.some(s => s?.isBot)
+      ...(canManageBots ? [{ label: "+ Bot", run: () => send({ type: "addBot" }) }] : []),
+      ...(canManageBots && v.seats.some(s => s?.isBot)
         ? [{ label: "Remove bots", run: () => send({ type: "removeBots" }) }]
         : []),
       ...(v && v.you !== null ? [{ label: "Stand up", run: () => send({ type: "stand" }) }] : []),
