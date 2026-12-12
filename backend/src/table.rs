@@ -228,7 +228,7 @@ impl Table {
         let name = self.seat_name(idx);
         self.leave_seat(idx, &name, now);
         if !self.has_humans() {
-            self.remove_bots(now);
+            self.clear_bots(now);
         }
         Ok(())
     }
@@ -254,7 +254,30 @@ impl Table {
         }
     }
 
-    pub fn add_bot(&mut self, now: Instant) -> Result<(), String> {
+    /// Seats a bot at the request of `player_id`, who must be a seated human.
+    /// Spectators can't change who plays, and requiring a human keeps a
+    /// bots-only game from running on its own.
+    pub fn add_bot(&mut self, player_id: &str, now: Instant) -> Result<(), String> {
+        self.require_seated_human(player_id)?;
+        self.seat_bot(now)
+    }
+
+    /// Removes every bot at the request of `player_id`, who must be a seated
+    /// human, so a spectator can't fold the bots out of a hand.
+    pub fn remove_bots(&mut self, player_id: &str, now: Instant) -> Result<(), String> {
+        self.require_seated_human(player_id)?;
+        self.clear_bots(now);
+        Ok(())
+    }
+
+    fn require_seated_human(&self, player_id: &str) -> Result<(), String> {
+        match self.seat_of(player_id) {
+            Some(idx) if !self.is_bot(idx) => Ok(()),
+            _ => Err("Take a seat to manage bots".into()),
+        }
+    }
+
+    fn seat_bot(&mut self, now: Instant) -> Result<(), String> {
         let seat = self.seats.iter().position(|s| s.is_none()).ok_or("The table is full")?;
         let bots = self.seats.iter().flatten().filter(|s| s.player_id.starts_with("bot:")).count();
         let name = BOT_NAMES[bots % BOT_NAMES.len()];
@@ -267,7 +290,7 @@ impl Table {
         Ok(())
     }
 
-    pub fn remove_bots(&mut self, now: Instant) {
+    fn clear_bots(&mut self, now: Instant) {
         let bots: Vec<usize> = (0..self.seats.len())
             .filter(|&i| self.seats[i].as_ref().is_some_and(|s| s.player_id.starts_with("bot:")))
             .collect();
@@ -1277,7 +1300,7 @@ mod tests {
         let mut t = table(6);
         t.connect("watcher", now);
         for _ in 0..4 {
-            t.add_bot(now).unwrap();
+            t.seat_bot(now).unwrap();
         }
         let start = total_chips(&t);
         let mut showdowns = 0;
@@ -1407,7 +1430,7 @@ mod tests {
         let mut t = table(6);
         t.connect("watcher", now);
         for _ in 0..3 {
-            t.add_bot(now).unwrap();
+            t.seat_bot(now).unwrap();
         }
         assert!(t.next_hand_at.is_some());
         t.disconnect("watcher", now);
@@ -1597,5 +1620,25 @@ mod tests {
         t.disconnect("p0", now);
         t.connect("p0", now + AWAY_GRACE);
         assert!(!t.log.iter().any(|line| line.ends_with("is back")));
+    }
+
+    #[test]
+    fn spectators_cannot_add_or_remove_bots() {
+        let now = Instant::now();
+        let mut t = table(6);
+        t.connect("watcher", now);
+        assert!(t.add_bot("watcher", now).is_err(), "a spectator can't add a bot");
+        assert!(t.seats.iter().all(Option::is_none), "and no bots-only game starts");
+
+        sit_all(&mut t, 1, now);
+        t.add_bot("p0", now).unwrap();
+        t.add_bot("p0", now).unwrap();
+        t.tick(now + NEXT_HAND_DELAY);
+        assert_eq!(t.stage, Stage::Preflop);
+        assert!(t.remove_bots("watcher", now).is_err(), "a spectator can't remove bots");
+        assert!(t.seats.iter().flatten().filter(|s| !s.folded).count() == 3, "nobody is folded out");
+
+        t.remove_bots("p0", now).unwrap();
+        assert!(t.seats.iter().flatten().filter(|s| s.player_id.starts_with("bot:")).all(|s| s.folded));
     }
 }

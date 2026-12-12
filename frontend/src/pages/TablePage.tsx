@@ -212,8 +212,10 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
     const v = view();
     return [
       { label: copied() ? "Link copied" : "Invite friends", run: copyInvite, title: inviteUrl() } as TableAction,
-      ...(v ? [{ label: "+ Bot", run: () => send({ type: "addBot" }) }] : []),
-      ...(v?.seats.some(s => s?.isBot) ? [{ label: "Remove bots", run: () => send({ type: "removeBots" }) }] : []),
+      ...(v && v.you !== null ? [{ label: "+ Bot", run: () => send({ type: "addBot" }) }] : []),
+      ...(v && v.you !== null && v.seats.some(s => s?.isBot)
+        ? [{ label: "Remove bots", run: () => send({ type: "removeBots" }) }]
+        : []),
       ...(v && v.you !== null ? [{ label: "Stand up", run: () => send({ type: "stand" }) }] : []),
     ];
   };
