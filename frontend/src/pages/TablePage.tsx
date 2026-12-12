@@ -15,7 +15,8 @@ import { TABLE_STAGE_LABELS } from "../utils/labels";
 import { tableInviteUrl } from "../utils/table";
 import { remainingFraction, secondsRemaining } from "../utils/time";
 
-const TABLE_CLOSED = "This table has closed. Tables close after sitting empty for a while.";
+const TABLE_CLOSED =
+  "This table no longer exists. It may have closed after sitting idle, or the server restarted.";
 const CONNECTION_LOST = "Lost connection to the table. Reload the page to try again.";
 const OFFLINE = "Reconnecting to the table. Try again in a moment.";
 const LEAVING = "Standing up once the connection is back. Press Lobby again to leave now.";
