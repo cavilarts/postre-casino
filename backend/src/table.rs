@@ -969,6 +969,9 @@ impl Table {
 
         let mut pots: Vec<Pot> = Vec::new();
         let mut prev = 0;
+        // Chips from levels no live seat reached, before any pot exists to take
+        // them (the blind posters folded out of turn): they go to the next pot.
+        let mut unclaimed = 0;
         for level in levels {
             let mut amount = 0;
             let mut eligible = Vec::new();
@@ -982,9 +985,17 @@ impl Table {
             }
             match pots.last_mut() {
                 Some(last) if eligible.is_empty() => last.amount += amount,
-                _ => pots.push(Pot { amount, eligible }),
+                None if eligible.is_empty() => unclaimed += amount,
+                _ => pots.push(Pot { amount: amount + std::mem::take(&mut unclaimed), eligible }),
             }
             prev = level;
+        }
+        // No live seat put chips in, so the live seats share everything.
+        if unclaimed > 0 {
+            let live: Vec<usize> = (0..self.seats.len())
+                .filter(|&i| self.seats[i].as_ref().is_some_and(|s| s.live()))
+                .collect();
+            pots.push(Pot { amount: unclaimed, eligible: live });
         }
         pots
     }
@@ -1842,6 +1853,44 @@ mod tests {
         let shorty_won: u64 =
             t.awards.iter().filter(|a| a.seat == shorty).map(|a| a.amount).sum();
         assert_eq!(left + shorty_won, start, "only the leaver's winnings leave with them");
+    }
+
+    #[test]
+    fn removing_the_blind_posting_bots_awards_the_blinds_to_the_human() {
+        let now = Instant::now();
+        let mut t = human_and_two_bots(now);
+        t.tick(now + NEXT_HAND_DELAY);
+        assert_eq!(t.to_act, Some(0), "the human on the button acts first 3-handed");
+        assert_eq!(t.seat(0).invested, 0);
+        t.remove_bots("p0", now).unwrap();
+        assert_eq!(t.stage, Stage::Showdown);
+        assert_eq!(t.seat(0).stack, 1015, "the blinds go to the last live seat");
+        assert_eq!(t.awards.len(), 1);
+        assert_eq!((t.awards[0].seat, t.awards[0].amount), (0, 15));
+        assert!(t.log.iter().any(|l| l == "P0 wins 15"));
+    }
+
+    #[test]
+    fn blind_posters_standing_before_utg_folds_conserves_chips() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 4, now);
+        let start = total_chips(&t);
+        t.tick(now + NEXT_HAND_DELAY);
+        let button = t.button.unwrap();
+        let (sb, bb) = ((button + 1) % 4, (button + 2) % 4);
+        let utg = t.to_act.unwrap();
+        assert_eq!(utg, (button + 3) % 4);
+        let sb_id = t.seat(sb).player_id.clone();
+        let bb_id = t.seat(bb).player_id.clone();
+        t.stand(&sb_id, now).unwrap();
+        t.stand(&bb_id, now).unwrap();
+        act_as(&mut t, Action::Fold, now).unwrap();
+        assert_eq!(t.stage, Stage::Showdown);
+        assert_eq!(t.awards.len(), 1);
+        assert_eq!((t.awards[0].seat, t.awards[0].amount), (button, 15));
+        let left: u64 = t.seats.iter().flatten().map(|s| s.stack).sum();
+        assert_eq!(left + 995 + 990, start, "no chips are created or destroyed");
     }
 
     #[test]
