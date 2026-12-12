@@ -349,7 +349,10 @@ impl Table {
         if self.seat(idx).in_hand {
             self.seat_mut(idx).leaving = true;
             self.push_log(format!("{name} leaves the table"));
-            if !self.seat(idx).folded {
+            // An all-in seat's chips are already committed and it has nothing
+            // left to decide, so it stays in to showdown. Only fold a seat
+            // that could still act.
+            if self.seat(idx).can_act() {
                 self.take_action(idx, Action::Fold, now);
             }
         } else {
@@ -1717,6 +1720,39 @@ mod tests {
         assert!(!t.stage.is_betting(), "and no bots-only hand follows");
         assert!(t.add_bot("p0", now).is_err());
         assert!(t.remove_bots("p0", now).is_err());
+    }
+
+    #[test]
+    fn standing_while_all_in_keeps_the_hand_to_showdown() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 3, now);
+        t.tick(now + NEXT_HAND_DELAY);
+        let shorty = t.to_act.unwrap();
+        t.seat_mut(shorty).stack = 100;
+        let start = total_chips(&t);
+        act_as(&mut t, Action::AllIn, now).unwrap();
+        act_as(&mut t, Action::Call, now).unwrap();
+        act_as(&mut t, Action::Call, now).unwrap();
+        assert_eq!(t.stage, Stage::Flop, "two players with chips play on");
+
+        let id = t.seat(shorty).player_id.clone();
+        t.stand(&id, now).unwrap();
+        let seat = t.seat(shorty);
+        assert!(seat.leaving, "the seat is freed once the hand ends");
+        assert!(seat.live(), "committed chips stay in the pot for showdown");
+        assert!(t.stage.is_betting(), "the others play on");
+
+        while t.stage.is_betting() {
+            act_as(&mut t, Action::Check, now).unwrap();
+        }
+        assert_eq!(t.stage, Stage::Showdown);
+        assert_eq!(t.board.len(), 5);
+        assert!(t.seats[shorty].is_none(), "the seat empties after the hand");
+        let left: u64 = t.seats.iter().flatten().map(|s| s.stack).sum();
+        let shorty_won: u64 =
+            t.awards.iter().filter(|a| a.seat == shorty).map(|a| a.amount).sum();
+        assert_eq!(left + shorty_won, start, "only the leaver's winnings leave with them");
     }
 
     #[test]
