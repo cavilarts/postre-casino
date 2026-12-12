@@ -1871,6 +1871,32 @@ mod tests {
     }
 
     #[test]
+    fn bots_stop_after_the_last_human_stands_out_of_turn() {
+        let now = Instant::now();
+        let mut t = human_and_two_bots(now);
+        t.tick(now + NEXT_HAND_DELAY);
+        act_as(&mut t, Action::Call, now).unwrap();
+        assert!(t.stage.is_betting());
+        assert!(t.is_bot(t.to_act.unwrap()), "a bot is to act when the human stands");
+        t.stand("p0", now).unwrap();
+
+        let mut clock = now;
+        let mut hands = 0;
+        let mut last_hand = t.hand_id;
+        while clock < now + Duration::from_secs(600) {
+            clock += Duration::from_millis(500);
+            t.tick(clock);
+            if t.hand_id != last_hand {
+                hands += 1;
+                last_hand = t.hand_id;
+            }
+        }
+        assert_eq!(hands, 0, "no hand is dealt once the human is gone");
+        assert!(t.seats.iter().all(|s| s.is_none()), "the bots leave with the human");
+        assert_eq!(t.summary().players, 0);
+    }
+
+    #[test]
     fn standing_while_all_in_keeps_the_hand_to_showdown() {
         let now = Instant::now();
         let mut t = table(6);
