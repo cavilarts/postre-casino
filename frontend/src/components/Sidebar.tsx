@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import type { ChatMessage } from "../types";
 import { BTN_SMALL, INPUT, PANEL } from "../ui";
 import { sameEntries } from "../utils/list";
@@ -42,7 +42,7 @@ export function Sidebar(props: SidebarProps) {
   createEffect(
     () => props.chat,
     chat => {
-      if (sameEntries(chat, shownChat, (a, b) => a.name === b.name && a.text === b.text)) return;
+      if (sameEntries(chat, shownChat, (a, b) => a.name === b.name && a.text === b.text && a.spectator === b.spectator)) return;
       shownChat = chat;
       if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
     },
@@ -130,7 +130,12 @@ export function Sidebar(props: SidebarProps) {
           <For each={props.chat}>
             {msg => (
               <div class="text-ink">
-                <strong class="font-normal text-red">{msg.name}</strong> {msg.text}
+                <strong class="font-normal text-red">{msg.name}</strong>
+                <Show when={msg.spectator}>
+                  {" "}
+                  <span class="text-[#7a6442]">(watching)</span>
+                </Show>{" "}
+                {msg.text}
               </div>
             )}
           </For>
