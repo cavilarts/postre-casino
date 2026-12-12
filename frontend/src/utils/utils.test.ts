@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { errorMessage } from "./errors";
+import { sameEntries } from "./list";
 import { LOBBY_STAGE_LABELS, TABLE_STAGE_LABELS } from "./labels";
 import { normalizeTableCode, tablePath } from "./table";
 import { remainingFraction, secondsRemaining } from "./time";
@@ -57,5 +58,26 @@ describe("errorMessage", () => {
 describe("stage labels", () => {
   it("label the same stages in the lobby and on the felt", () => {
     expect(Object.keys(LOBBY_STAGE_LABELS).sort()).toEqual(Object.keys(TABLE_STAGE_LABELS).sort());
+  });
+});
+
+describe("sameEntries", () => {
+  it("matches equal entries in order", () => {
+    expect(sameEntries(["a", "b"], ["a", "b"])).toBe(true);
+    expect(sameEntries([], [])).toBe(true);
+  });
+
+  it("sees a change when a capped list drops its oldest entry", () => {
+    expect(sameEntries(["a", "b", "c"], ["b", "c", "d"])).toBe(false);
+  });
+
+  it("sees a repeated last entry as a change", () => {
+    expect(sameEntries(["a", "b", "b"], ["b", "b", "b"])).toBe(false);
+  });
+
+  it("uses the given equality for objects", () => {
+    const eq = (x: { t: string }, y: { t: string }) => x.t === y.t;
+    expect(sameEntries([{ t: "hi" }], [{ t: "hi" }], eq)).toBe(true);
+    expect(sameEntries([{ t: "hi" }], [{ t: "hi" }])).toBe(false);
   });
 });
