@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For } from "solid-js";
 import type { ChatMessage } from "../types";
 import { BTN_SMALL, INPUT, PANEL } from "../ui";
+import { sameEntries } from "../utils/list";
 
 interface SidebarProps {
   log: string[];
@@ -26,15 +27,23 @@ export function Sidebar(props: SidebarProps) {
   let logEl: HTMLDivElement | undefined;
   let chatEl: HTMLDivElement | undefined;
 
+  // Scroll to the newest entry whenever a list's contents change. Length alone stops
+  // changing once the server caps the list, and every state message is a fresh array.
+  let shownLog: string[] = [];
+  let shownChat: ChatMessage[] = [];
   createEffect(
-    () => props.log.length,
-    () => {
+    () => props.log,
+    log => {
+      if (sameEntries(log, shownLog)) return;
+      shownLog = log;
       if (logEl) logEl.scrollTop = logEl.scrollHeight;
     },
   );
   createEffect(
-    () => props.chat.length,
-    () => {
+    () => props.chat,
+    chat => {
+      if (sameEntries(chat, shownChat, (a, b) => a.name === b.name && a.text === b.text)) return;
+      shownChat = chat;
       if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
     },
   );
