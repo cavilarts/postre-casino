@@ -35,6 +35,30 @@ describe("stored values", () => {
     expect(storageBlocked()).toBe(true);
   });
 
+  it("prefers the newer value when overwriting a stored one fails", async () => {
+    const data = new Map([["name", "Old"]]);
+    let full = true;
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (full) throw new DOMException("full", "QuotaExceededError");
+        data.set(k, v);
+      },
+    });
+    const { readStored, writeStored, storageBlocked } = await load();
+    expect(readStored("name")).toBe("Old");
+    expect(storageBlocked()).toBe(false);
+    writeStored("name", "New");
+    expect(readStored("name")).toBe("New");
+    expect(storageBlocked()).toBe(true);
+
+    // Once a save goes through, storage is current again.
+    full = false;
+    writeStored("name", "Newer");
+    data.set("name", "Changed elsewhere");
+    expect(readStored("name")).toBe("Changed elsewhere");
+  });
+
   it("keeps a value that didn't fit in storage", async () => {
     vi.stubGlobal("localStorage", {
       getItem: () => null,
