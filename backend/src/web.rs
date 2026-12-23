@@ -256,7 +256,7 @@ async fn send_state(
     let state = {
         let t = table.lock();
         ServerMsg::State {
-            state: t.view(Some(player), table.viewers(), Instant::now()),
+            state: t.view(Some(player), t.spectators(), Instant::now()),
         }
     };
     send_json(sender, &state).await
