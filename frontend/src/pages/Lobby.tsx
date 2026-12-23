@@ -182,23 +182,25 @@ export function Lobby(props: { navigate: (to: string) => void }) {
               }
             >
               <div class="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3.5">
-                <For each={tables()}>
+                {/* Keyed by code: each refresh parses new objects, and matching by identity would
+                    rebuild every card (and the Join button under the pointer or focus) every 4 s. */}
+                <For each={tables()} keyed={t => t.code}>
                   {t => (
                     <article class="flex flex-col gap-1.5 border-[3px] border-wood bg-parchment-dark p-3 shadow-pixel-sm">
                       <div class="flex items-center justify-between gap-2">
-                        <h3 class="text-[10px] text-ink [text-shadow:none]">{t.name}</h3>
+                        <h3 class="text-[10px] text-ink [text-shadow:none]">{t().name}</h3>
                         <span class="whitespace-nowrap border-2 border-green-dark bg-green px-2 text-lg text-wood-dark">
-                          {LOBBY_STAGE_LABELS[t.stage]}
+                          {LOBBY_STAGE_LABELS[t().stage]}
                         </span>
                       </div>
                       <p class="m-0 text-xl text-[#6b5232]">
-                        Blinds {t.smallBlind}/{t.bigBlind} · Buy-in {formatChips(t.buyIn)}
+                        Blinds {t().smallBlind}/{t().bigBlind} · Buy-in {formatChips(t().buyIn)}
                       </p>
                       <div class="mt-1.5 flex items-center justify-between text-xl text-[#6b5232]">
                         <span>
-                          {t.players}/{t.maxSeats} seated
+                          {t().players}/{t().maxSeats} seated
                         </span>
-                        <button class={BTN_SMALL} onClick={() => enter(t.code)}>
+                        <button class={BTN_SMALL} onClick={() => enter(t().code)}>
                           Join
                         </button>
                       </div>

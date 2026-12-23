@@ -412,10 +412,13 @@ impl Table {
             Some(idx) => (self.seat_name(idx), false),
             None => (name.to_string(), true),
         };
+        // The newest message is never dropped, so ids keep counting past the cap.
+        let id = self.chat.back().map_or(0, |last| last.id + 1);
         if self.chat.len() == CHAT_CAP {
             self.chat.pop_front();
         }
         self.chat.push_back(ChatMessage {
+            id,
             name,
             text: text.to_string(),
             spectator,
@@ -1229,6 +1232,21 @@ mod tests {
         let msg = t.chat.back().unwrap();
         assert_eq!(msg.name, "P0");
         assert!(!msg.spectator);
+    }
+
+    #[test]
+    fn chat_ids_keep_counting_once_the_oldest_messages_are_dropped() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 1, now);
+        for n in 0..CHAT_CAP + 5 {
+            t.chat("p0", "P0", &format!("message {n}"));
+        }
+        assert_eq!(t.chat.len(), CHAT_CAP);
+        assert_eq!(t.chat.front().unwrap().id, 5);
+        assert_eq!(t.chat.back().unwrap().id, (CHAT_CAP + 4) as u64);
+        let moved = t.chat.iter().find(|m| m.text != format!("message {}", m.id));
+        assert!(moved.is_none(), "an id stays with its message");
     }
 
     #[test]

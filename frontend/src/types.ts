@@ -52,6 +52,8 @@ export interface Award {
 }
 
 export interface ChatMessage {
+  /** Unique within the table and increasing, so a row can follow its message. */
+  id: number;
   name: string;
   text: string;
   /** Sent by someone without a seat at the table. */
