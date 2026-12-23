@@ -459,7 +459,7 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
                         <For each={view()!.awards}>
                           {award => (
                             <div>
-                              {view()!.seats[award.seat]?.name ?? `Seat ${award.seat + 1}`} wins{" "}
+                              {award.name} wins{" "}
                               {formatChips(award.amount)}
                               {award.hand ? ` · ${award.hand}` : ""}
                             </div>
