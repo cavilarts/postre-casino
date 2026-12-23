@@ -390,6 +390,11 @@ impl Table {
         if self.to_act != Some(idx) {
             return Err("It's not your turn".into());
         }
+        // All-in against players who are all in already can only match them.
+        let action = match action {
+            Action::AllIn if !self.opponent_can_act(idx) => Action::Call,
+            action => action,
+        };
         self.validate(idx, action)?;
         // Someone who sat out mid-hand and acts when it comes back to them
         // is clearly back.
@@ -717,7 +722,11 @@ impl Table {
             Action::Raise { .. } | Action::AllIn
                 if seat.bet + seat.stack > self.current_bet && !self.can_raise(idx) =>
             {
-                Err("Betting isn't reopened: you can only call or fold".into())
+                if self.opponent_can_act(idx) {
+                    Err("Betting isn't reopened: you can only call or fold".into())
+                } else {
+                    Err("Everyone else is all-in: you can only call or fold".into())
+                }
             }
             Action::Raise { amount } => {
                 let max_to = seat.bet + seat.stack;
@@ -824,10 +833,19 @@ impl Table {
     /// can raise again only after the bet has grown by at least a full raise since
     /// then, either from one full raise (which clears `acted`) or from several
     /// incomplete all-in raises that add up to one.
+    /// A raise also needs someone left to call it: with every opponent folded
+    /// or all-in, the extra would only come back as a pot nobody else can win.
     fn can_raise(&self, idx: usize) -> bool {
         let seat = self.seat(idx);
         let has_chips = seat.bet + seat.stack > self.current_bet;
-        has_chips && (!seat.acted || self.current_bet.saturating_sub(seat.bet) >= self.min_raise)
+        has_chips
+            && (!seat.acted || self.current_bet.saturating_sub(seat.bet) >= self.min_raise)
+            && self.opponent_can_act(idx)
+    }
+
+    /// Whether any other seat still has chips to bet with in this hand.
+    fn opponent_can_act(&self, idx: usize) -> bool {
+        self.seats.iter().enumerate().any(|(i, s)| i != idx && s.as_ref().is_some_and(Seat::can_act))
     }
 
     /// Seat that must act next, or None when the betting round is complete.
@@ -1285,6 +1303,35 @@ mod tests {
         }
         assert_eq!(total_chips(&t), start);
         assert_eq!(t.stage, Stage::Showdown);
+    }
+
+    #[test]
+    fn nobody_can_raise_when_every_opponent_is_all_in() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 2, now);
+        t.tick(now + NEXT_HAND_DELAY);
+        let short = t.to_act.unwrap();
+        let big = 1 - short;
+        t.seat_mut(short).stack = 290;
+        act_as(&mut t, Action::AllIn, now).unwrap();
+        assert_eq!(t.to_act, Some(big));
+
+        let view = actions_for(&t, big, now);
+        assert!(!view.can_raise, "no raise controls against an all-in opponent");
+        let err = act_as(&mut t, Action::Raise { amount: 800 }, now).unwrap_err();
+        assert!(err.contains("Everyone else is all-in"), "{err}");
+        for _ in 0..50 {
+            let action = t.bot_action(big);
+            assert!(matches!(action, Action::Call | Action::Fold), "bots never raise here: {action:?}");
+        }
+
+        // All-in can only match the all-in player.
+        act_as(&mut t, Action::AllIn, now).unwrap();
+        let name = format!("P{big} calls ");
+        assert!(t.log.iter().any(|l| l.starts_with(&name)), "{:?}", t.log);
+        let raise = format!("P{big} raises");
+        assert!(!t.log.iter().any(|l| l.starts_with(&raise)), "{:?}", t.log);
     }
 
     #[test]
