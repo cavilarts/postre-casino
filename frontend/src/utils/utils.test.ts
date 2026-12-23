@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { errorMessage } from "./errors";
 import { sameEntries } from "./list";
 import { LOBBY_STAGE_LABELS, TABLE_STAGE_LABELS } from "./labels";
-import { isLocalHost, normalizeTableCode, tablePath } from "./table";
+import { isLocalHost, isTableCode, joinCodeFromInput, normalizeTableCode, tablePath } from "./table";
 import { remainingFraction, secondsRemaining } from "./time";
 
 describe("secondsRemaining", () => {
@@ -89,5 +89,22 @@ describe("isLocalHost", () => {
 
   it("allows network addresses friends can reach", () => {
     for (const host of ["192.168.1.20", "poker.example.com", "10.0.0.5"]) expect(isLocalHost(host)).toBe(false);
+  });
+});
+
+describe("join codes", () => {
+  it("accepts the codes the server issues", () => {
+    expect(isTableCode("ABCD")).toBe(true);
+    expect(isTableCode("AB12CD34")).toBe(true);
+  });
+
+  it("rejects typos instead of navigating nowhere", () => {
+    for (const code of ["", "ABC", "AB-CD", "ABCDEFGHI", "HTTPS://"]) expect(isTableCode(code)).toBe(false);
+  });
+
+  it("takes the code out of a pasted invite link", () => {
+    expect(joinCodeFromInput("http://192.168.1.20:3000/table/abc123")).toBe("ABC123");
+    expect(joinCodeFromInput("https://poker.example.com/table/ABC123/?x=1")).toBe("ABC123");
+    expect(joinCodeFromInput("  abc123 ")).toBe("ABC123");
   });
 });

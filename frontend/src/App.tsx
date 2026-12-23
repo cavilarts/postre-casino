@@ -1,8 +1,9 @@
 import { createSignal, onSettled, Show } from "solid-js";
 import { Lobby } from "./pages/Lobby";
 import { TablePage } from "./pages/TablePage";
+import { TABLE_CODE_PATTERN } from "./utils/table";
 
-const TABLE_PATH = /^\/table\/([A-Za-z0-9]{4,8})\/?$/;
+const TABLE_PATH = new RegExp(`^/table/(${TABLE_CODE_PATTERN})/?$`);
 
 export function App() {
   const [path, setPath] = createSignal(location.pathname);
