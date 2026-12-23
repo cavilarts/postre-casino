@@ -71,7 +71,8 @@ function Occupied(props: {
 }) {
   const status = () => {
     if (props.seat.leaving) return "Leaving";
-    if (props.seat.away) return "Away";
+    // Away is about the connection, not the hand, so an all-in player shows both.
+    if (props.seat.away) return props.seat.allIn ? "Away · All-in" : "Away";
     if (props.seat.sittingOut) return "Sitting out";
     if (props.seat.allIn) return "All-in";
     if (props.seat.folded) return "Folded";
@@ -167,7 +168,17 @@ function Occupied(props: {
           </div>
         ) : null}
       </div>
-      {status() ? <div class="mt-0.5 font-display text-[7px] text-red max-sm:text-[6px]">{status()}</div> : null}
+      {status() ? (
+        <div
+          class={[
+            "mt-0.5 font-display text-[7px] max-sm:text-[6px]",
+            // Away is a neutral state, so it isn't red like Folded or Busted.
+            !props.seat.leaving && props.seat.away ? "text-[#7a6442]" : "text-red",
+          ]}
+        >
+          {status()}
+        </div>
+      ) : null}
       {props.seat.isTurn && props.secondsLeft !== null ? (
         <div
           class={[
