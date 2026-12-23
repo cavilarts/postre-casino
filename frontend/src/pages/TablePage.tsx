@@ -7,12 +7,12 @@ import { SeatSpot } from "../components/Seat";
 import { Sidebar } from "../components/Sidebar";
 import { boardDelay, dealBoard, dealHand, type DealContext, TURN_MS } from "../dealing";
 import type { Action, ClientMessage, ServerMessage, TableView } from "../types";
-import { BTN, CARD_BACK_PATTERN, GHOST_BTN, PANEL } from "../ui";
+import { BTN, CARD_BACK_PATTERN, GHOST_BTN, INPUT, PANEL } from "../ui";
 import { copyText } from "../utils/clipboard";
 import { errorMessage } from "../utils/errors";
 import { formatChips } from "../utils/format";
 import { TABLE_STAGE_LABELS } from "../utils/labels";
-import { tableInviteUrl } from "../utils/table";
+import { isLocalHost, tableInviteUrl } from "../utils/table";
 import { remainingFraction, secondsRemaining } from "../utils/time";
 
 const TABLE_CLOSED =
@@ -20,6 +20,8 @@ const TABLE_CLOSED =
 const CONNECTION_LOST = "Lost connection to the table. Reload the page to try again.";
 const OFFLINE = "Reconnecting to the table. Try again in a moment.";
 const LEAVING = "Standing up once the connection is back. Press Lobby again to leave now.";
+const COPY_FAILED = "Couldn't copy. Copy the invite link from the box below.";
+const LOCAL_LINK = "Link copied, but it only works on this computer. Open the table at your network address to invite friends.";
 /** Reconnect attempts in a row without the socket opening before giving up. */
 const MAX_RETRIES = 6;
 
@@ -40,6 +42,8 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
   const [clock, setClock] = createSignal(Date.now());
   const [deadline, setDeadline] = createSignal<number | null>(null);
   const [copied, setCopied] = createSignal(false);
+  /** Shows the invite link in a selectable box, for when copying it isn't possible. */
+  const [inviteBox, setInviteBox] = createSignal(false);
   const [dealing, setDealing] = createSignal(false);
   /** "← Lobby" pressed while reconnecting: stand up as soon as the socket opens, then leave. */
   const [leaving, setLeaving] = createSignal(false);
@@ -50,6 +54,7 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
   let feltEl: HTMLElement | undefined;
   let layerEl: HTMLElement | undefined;
   let shoeEl: HTMLElement | undefined;
+  let inviteInput: HTMLInputElement | undefined;
   let lastHand = -1;
   let lastBoard = 0;
   /** Skips the backoff wait and reconnects now; set while a retry is pending. */
@@ -210,11 +215,18 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
 
   const copyInvite = async (viaMenu = false) => {
     if (!(await copyText(inviteUrl()))) {
-      notify("Copy the link from the box above");
+      setInviteBox(true);
+      notify(COPY_FAILED);
+      // Select the link once the box renders, so a single Ctrl/Cmd+C copies it.
+      setTimeout(() => {
+        inviteInput?.focus();
+        inviteInput?.select();
+      });
       return;
     }
+    if (isLocalHost(location.hostname)) notify(LOCAL_LINK);
     // The menu closes on selection, so confirm with a toast instead of the button label.
-    if (viaMenu) notify("Invite link copied");
+    else if (viaMenu) notify("Invite link copied");
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
@@ -359,6 +371,26 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
           </div>
         </div>
       </header>
+
+      <Show when={inviteBox()}>
+        <div class={`${PANEL} mx-auto flex w-full max-w-[1280px] items-center gap-2.5 px-3 py-2 max-sm:flex-wrap lg:flex-none`}>
+          <label for="invite-link" class="flex-none text-xl">
+            Invite link
+          </label>
+          <input
+            id="invite-link"
+            class={`${INPUT} flex-1 text-xl`}
+            readonly
+            value={inviteUrl()}
+            ref={el => (inviteInput = el)}
+            onFocus={event => event.currentTarget.select()}
+            onClick={event => event.currentTarget.select()}
+          />
+          <button class={`${GHOST_BTN} flex-none`} onClick={() => setInviteBox(false)} aria-label="Hide invite link">
+            Done
+          </button>
+        </div>
+      </Show>
 
       {fatal() ? (
         <div class={`${NOTICE} ${PANEL} max-w-md px-6 py-5`} role="alert">

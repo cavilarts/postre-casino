@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { errorMessage } from "./errors";
 import { sameEntries } from "./list";
 import { LOBBY_STAGE_LABELS, TABLE_STAGE_LABELS } from "./labels";
-import { normalizeTableCode, tablePath } from "./table";
+import { isLocalHost, normalizeTableCode, tablePath } from "./table";
 import { remainingFraction, secondsRemaining } from "./time";
 
 describe("secondsRemaining", () => {
@@ -79,5 +79,15 @@ describe("sameEntries", () => {
     const eq = (x: { t: string }, y: { t: string }) => x.t === y.t;
     expect(sameEntries([{ t: "hi" }], [{ t: "hi" }], eq)).toBe(true);
     expect(sameEntries([{ t: "hi" }], [{ t: "hi" }])).toBe(false);
+  });
+});
+
+describe("isLocalHost", () => {
+  it("flags addresses that only reach this computer", () => {
+    for (const host of ["localhost", "127.0.0.1", "[::1]", "app.localhost"]) expect(isLocalHost(host)).toBe(true);
+  });
+
+  it("allows network addresses friends can reach", () => {
+    for (const host of ["192.168.1.20", "poker.example.com", "10.0.0.5"]) expect(isLocalHost(host)).toBe(false);
   });
 });
