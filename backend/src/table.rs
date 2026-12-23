@@ -1530,7 +1530,9 @@ mod tests {
             t.seat_bot(now).unwrap();
         }
         let start = total_chips(&t);
-        let mut showdowns = 0;
+        // Distinct hands that reached a showdown: a single showdown lasts many
+        // ticks, so counting ticks would stop during the first hand.
+        let mut finished = std::collections::BTreeSet::new();
         for _ in 0..4000 {
             now += Duration::from_millis(250);
             if t.to_act == Some(0) {
@@ -1539,14 +1541,36 @@ mod tests {
             }
             t.tick(now);
             if t.stage == Stage::Showdown {
-                showdowns += 1;
+                finished.insert(t.hand_id);
             }
             assert_eq!(total_chips(&t), start, "chips must be conserved");
-            if showdowns >= 5 {
+            if finished.len() >= 5 {
                 break;
             }
         }
-        assert!(showdowns >= 5, "bots should finish several hands");
+        assert!(finished.len() >= 5, "bots should finish several hands, got {}", finished.len());
+    }
+
+    #[test]
+    fn side_pots_split_by_how_much_each_live_player_put_in() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 4, now);
+        for (i, invested) in [100, 1000, 1000, 50].into_iter().enumerate() {
+            let seat = t.seat_mut(i);
+            seat.in_hand = true;
+            seat.invested = invested;
+        }
+        t.seat_mut(3).folded = true;
+
+        // Totals per group of eligible players: the folded 50 is its own level, so
+        // the main pot can come as two pots for the same players.
+        let mut pots: BTreeMap<Vec<usize>, u64> = BTreeMap::new();
+        for pot in t.build_pots() {
+            *pots.entry(pot.eligible).or_default() += pot.amount;
+        }
+        // The folded 50 stays in the main pot, which the short stack can win.
+        assert_eq!(pots, BTreeMap::from([(vec![0, 1, 2], 350), (vec![1, 2], 1800)]));
     }
 
     #[test]
