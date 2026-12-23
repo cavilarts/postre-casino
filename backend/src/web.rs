@@ -96,7 +96,8 @@ async fn get_table(
 
 /// The client's address. Behind a trusted proxy that is the last
 /// `X-Forwarded-For` entry, the one the proxy itself appended; earlier entries
-/// come from the client and can't be trusted.
+/// come from the client and can't be trusted. This assumes a single proxy:
+/// behind a chain, the last entry is the previous proxy's address.
 fn client_ip(peer: SocketAddr, headers: &HeaderMap, trust_proxy: bool) -> IpAddr {
     if trust_proxy {
         let forwarded = headers

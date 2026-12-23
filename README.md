@@ -74,6 +74,25 @@ Environment variables:
 | `RUST_LOG`   | `poker_server=info,...`       | Log filter                    |
 | `TRUST_PROXY` | unset                        | Set to `1` behind a reverse proxy so per-client limits use `X-Forwarded-For` |
 
+Only set `TRUST_PROXY` when the server can't be reached except through the
+proxy: on a directly exposed listener, clients can send their own
+`X-Forwarded-For` and get around the per-client table cap. It also assumes a
+single proxy that appends the client's address; behind a chain of proxies the
+last entry is the previous proxy's address.
+
+#### Limits and accepted risk
+
+Table creation is capped (per client and in total), and idle tables are
+removed, which bounds memory and CPU. This is a game for friends, so the caps
+are not meant to stop a determined script from occupying them:
+
+- IPv6 clients are grouped by /64, so a client with a larger allocation (a /56,
+  say) can rotate /64s to get more per-client allowance.
+- A few dozen addresses that each keep recreating tables every few minutes can
+  hold every slot.
+- With `TRUST_PROXY` set on a directly exposed listener, the per-client cap can
+  be spoofed (see above).
+
 ## Tests
 
 ```bash

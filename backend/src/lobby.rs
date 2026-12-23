@@ -28,6 +28,11 @@ const UNJOINED_MAX_AGE: Duration = Duration::from_secs(5 * 60);
 const EMPTY_IDLE_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 /// How long a table with nobody connected but humans still seated survives,
 /// so a player who drops can come back to their seat.
+///
+/// Coupled with `table::AWAY_SEAT_TIMEOUT` (also 15 min): when the last away
+/// human is stood up, `humans_seated` turns false and the limit drops to
+/// `EMPTY_IDLE_TIMEOUT` against a clock that is already past it, so the table
+/// goes at once. Tune the two together.
 const SEATED_IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 pub struct TableHandle {
@@ -157,7 +162,9 @@ impl Lobby {
     }
 
     /// Registers a viewer. Done under the lobby lock so a table can't be
-    /// removed between being looked up and being joined.
+    /// removed between being looked up and being joined. This runs before the
+    /// WebSocket upgrade completes, so the count briefly includes connections
+    /// still being set up (or that fail to); it only keeps the table alive.
     pub fn join(&self, code: &str) -> Option<Viewer> {
         let tables = self.tables();
         let handle = tables.get(&code.to_ascii_uppercase())?.clone();
@@ -211,6 +218,8 @@ impl IdleTracker {
             self.since = None;
             return false;
         }
+        // Never joined and too old: gone whatever `since` says, so there is
+        // no point recording when it went idle.
         if !activity.ever_joined && activity.age >= UNJOINED_MAX_AGE {
             return true;
         }

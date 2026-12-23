@@ -17,7 +17,7 @@ import { remainingFraction, secondsRemaining } from "../utils/time";
 
 const TABLE_CLOSED =
   "This table no longer exists. It may have closed after sitting idle, or the server restarted.";
-const CONNECTION_LOST = "Lost connection to the table. Reload the page to try again.";
+const CONNECTION_LOST = "Lost connection to the table.";
 const OFFLINE = "Reconnecting to the table. Try again in a moment.";
 const LEAVING = "Standing up once the connection is back. Press Lobby again to leave now.";
 const COPY_FAILED = "Couldn't copy. Copy the invite link from the box below.";
@@ -59,6 +59,8 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
   let lastBoard = 0;
   /** Skips the backoff wait and reconnects now; set while a retry is pending. */
   let retryNow: (() => void) | undefined;
+  /** Starts reconnecting again after giving up (the CONNECTION_LOST notice's button). */
+  let tryAgain: (() => void) | undefined;
 
   /** Sends to the server, or says why it can't. Returns whether it was sent. */
   const send = (message: ClientMessage): boolean => {
@@ -168,11 +170,18 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
         });
     };
 
+    tryAgain = () => {
+      failures = 0;
+      setFatal(null);
+      reconnect();
+    };
+
     getTable(props.code)
       .then(() => {
         if (!disposed) connect();
       })
       .catch(error => {
+        if (disposed) return;
         setFatal(errorMessage(error, "Could not open table"));
       });
 
@@ -395,9 +404,16 @@ export function TablePage(props: { code: string; navigate: (to: string) => void 
       {fatal() ? (
         <div class={`${NOTICE} ${PANEL} max-w-md px-6 py-5`} role="alert">
           <p class="m-0 text-[22px] text-red">{fatal()}</p>
-          <button class={BTN} onClick={() => props.navigate("/")}>
-            Back to lobby
-          </button>
+          <div class="flex flex-wrap justify-center gap-3">
+            <Show when={fatal() === CONNECTION_LOST}>
+              <button class={BTN} onClick={() => tryAgain?.()}>
+                Try again
+              </button>
+            </Show>
+            <button class={BTN} onClick={() => props.navigate("/")}>
+              Back to lobby
+            </button>
+          </div>
         </div>
       ) : view() === null ? (
         <div class={NOTICE}>Connecting to the table…</div>

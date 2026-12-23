@@ -16,7 +16,8 @@ const LOG_CAP: usize = 80;
 /// How long a dropped player has to reconnect (a page reload, a network
 /// blip) before they count as away.
 pub const AWAY_GRACE: Duration = Duration::from_secs(10);
-/// A player away this long gives up their seat.
+/// A player away this long gives up their seat. Coupled with
+/// `lobby::SEATED_IDLE_TIMEOUT`; see the note there before changing either.
 pub const AWAY_SEAT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// A connected player who lets the timer run out this many turns in a row
 /// sits out until they sit back in, so an idle tab doesn't stall every hand.
