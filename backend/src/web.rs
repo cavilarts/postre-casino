@@ -192,13 +192,12 @@ async fn run_connection(socket: WebSocket, viewer: Viewer, player: String, name:
                     Some(Ok(message)) if !matches!(message, Message::Close(_)) => {
                         last_heard = tokio::time::Instant::now();
                         let Message::Text(text) = message else { continue };
-                        if let Err(message) = handle_client_message(table, &player, &name, &text) {
+                        if let Err(message) = apply_client_message(table, &player, &name, &text) {
                             let error = ServerMsg::Error { message };
                             if send_json(&mut sender, &error).await.is_err() {
                                 break;
                             }
                         }
-                        table.notify();
                     }
                     _ => break,
                 },
@@ -221,6 +220,15 @@ async fn run_connection(socket: WebSocket, viewer: Viewer, player: String, name:
     }
     table.lock().disconnect(&player, Instant::now());
     // Dropping `viewer` after this notifies the table.
+}
+
+/// Handles one message and tells every connection about the new state. A
+/// rejected or malformed message changes nothing, so only the sender hears
+/// back (with the error) and nobody is sent an identical state again.
+fn apply_client_message(table: &TableHandle, player: &str, name: &str, text: &str) -> Result<(), String> {
+    handle_client_message(table, player, name, text)?;
+    table.notify();
+    Ok(())
 }
 
 fn handle_client_message(table: &TableHandle, player: &str, name: &str, text: &str) -> Result<(), String> {
@@ -319,6 +327,22 @@ mod tests {
         let err = validate_config(create(1, 1_844_674_407_370_955_162, 1000)).err();
         assert_eq!(err.as_deref(), Some("Buy-in must be at least 10 big blinds"));
         assert!(validate_config(create(1, u64::MAX, 1000)).is_err());
+    }
+
+    // Single-threaded and never awaiting, so the table's ticker can't broadcast mid-test.
+    #[tokio::test]
+    async fn only_messages_that_change_the_table_notify() {
+        let lobby = Arc::new(Lobby::default());
+        let table = lobby.create(validate_config(create(5, 10, 1000)).unwrap(), "10.0.0.1".parse().unwrap()).unwrap();
+        let mut updates = table.updates.subscribe();
+
+        assert!(apply_client_message(&table, "p1", "Ann", "x").is_err());
+        assert!(apply_client_message(&table, "p1", "Ann", r#"{"type":"stand"}"#).is_err());
+        assert!(apply_client_message(&table, "p1", "Ann", r#"{"type":"chat","text":"   "}"#).is_err());
+        assert!(updates.try_recv().is_err(), "a rejected message must not broadcast");
+
+        assert!(apply_client_message(&table, "p1", "Ann", r#"{"type":"chat","text":"hi"}"#).is_ok());
+        assert!(updates.try_recv().is_ok());
     }
 
     #[test]
