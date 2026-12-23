@@ -97,6 +97,9 @@ pub struct TableSummary {
 #[serde(rename_all = "camelCase")]
 pub struct Award {
     pub seat: usize,
+    /// Taken when the pot is awarded: the winner can stand during the showdown
+    /// pause and someone else can sit in their seat.
+    pub name: String,
     pub amount: u64,
     pub hand: Option<String>,
 }

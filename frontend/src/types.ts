@@ -45,6 +45,8 @@ export interface ActionsView {
 
 export interface Award {
   seat: number;
+  /** The winner's name when the pot was awarded; their seat may have changed hands since. */
+  name: string;
   amount: number;
   hand: string | null;
 }

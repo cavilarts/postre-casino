@@ -16,7 +16,8 @@ const LOG_CAP: usize = 80;
 /// How long a dropped player has to reconnect (a page reload, a network
 /// blip) before they count as away.
 pub const AWAY_GRACE: Duration = Duration::from_secs(10);
-/// A player away this long gives up their seat.
+/// A player away this long gives up their seat. Coupled with
+/// `lobby::SEATED_IDLE_TIMEOUT`; see the note there before changing either.
 pub const AWAY_SEAT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// A connected player who lets the timer run out this many turns in a row
 /// sits out until they sit back in, so an idle tab doesn't stall every hand.
@@ -404,6 +405,11 @@ impl Table {
         if self.to_act != Some(idx) {
             return Err("It's not your turn".into());
         }
+        // All-in against players who are all in already can only match them.
+        let action = match action {
+            Action::AllIn if !self.opponent_can_act(idx) => Action::Call,
+            action => action,
+        };
         self.validate(idx, action)?;
         // Someone who sat out mid-hand and acts when it comes back to them
         // is clearly back.
@@ -488,6 +494,12 @@ impl Table {
             return true;
         }
         false
+    }
+
+    /// People watching without a seat: distinct connected player ids, so a
+    /// second tab doesn't count twice and seated players don't count at all.
+    pub fn spectators(&self) -> usize {
+        self.connections.keys().filter(|id| self.seat_of(id).is_none()).count()
     }
 
     pub fn view(&self, viewer: Option<&str>, viewers: usize, now: Instant) -> TableView {
@@ -735,7 +747,11 @@ impl Table {
             Action::Raise { .. } | Action::AllIn
                 if seat.bet + seat.stack > self.current_bet && !self.can_raise(idx) =>
             {
-                Err("Betting isn't reopened: you can only call or fold".into())
+                if self.opponent_can_act(idx) {
+                    Err("Betting isn't reopened: you can only call or fold".into())
+                } else {
+                    Err("Everyone else is all-in: you can only call or fold".into())
+                }
             }
             Action::Raise { amount } => {
                 let max_to = seat.bet + seat.stack;
@@ -842,10 +858,22 @@ impl Table {
     /// can raise again only after the bet has grown by at least a full raise since
     /// then, either from one full raise (which clears `acted`) or from several
     /// incomplete all-in raises that add up to one.
+    /// A raise also needs someone left to call it: with every opponent folded
+    /// or all-in, the extra would only come back as a pot nobody else can win.
     fn can_raise(&self, idx: usize) -> bool {
         let seat = self.seat(idx);
         let has_chips = seat.bet + seat.stack > self.current_bet;
-        has_chips && (!seat.acted || self.current_bet.saturating_sub(seat.bet) >= self.min_raise)
+        has_chips
+            && (!seat.acted || self.current_bet.saturating_sub(seat.bet) >= self.min_raise)
+            && self.opponent_can_act(idx)
+    }
+
+    /// Whether any other seat still has chips to bet with in this hand.
+    fn opponent_can_act(&self, idx: usize) -> bool {
+        self.seats
+            .iter()
+            .enumerate()
+            .any(|(i, s)| i != idx && s.as_ref().is_some_and(Seat::can_act))
     }
 
     /// Seat that must act next, or None when the betting round is complete.
@@ -995,6 +1023,29 @@ impl Table {
         self.advance(now);
     }
 
+    /// Gives a live player back the part of their bet nobody matched (a bet
+    /// called all-in for less, or everyone folding to it). Left in, it would
+    /// become a pot only they can win and be announced as a win, even for a
+    /// player who lost the hand.
+    fn return_uncalled_bet(&mut self) {
+        let mut invested: Vec<(usize, u64)> = (0..self.seats.len())
+            .filter_map(|i| self.seats[i].as_ref().map(|s| (i, s.invested)))
+            .collect();
+        invested.sort_unstable_by_key(|&(_, v)| std::cmp::Reverse(v));
+        let Some(&(top, most)) = invested.first() else { return };
+        let next = invested.get(1).map_or(0, |&(_, v)| v);
+        // Chips a folded player left behind stay in the pot.
+        if most <= next || !self.seat(top).live() {
+            return;
+        }
+        let excess = most - next;
+        let seat = self.seat_mut(top);
+        seat.invested -= excess;
+        seat.stack += excess;
+        let name = self.seat_name(top);
+        self.push_log(format!("Uncalled {excess} returned to {name}"));
+    }
+
     fn build_pots(&self) -> Vec<Pot> {
         let mut levels: Vec<u64> = self
             .seats
@@ -1051,6 +1102,7 @@ impl Table {
         let live = self.seats.iter().flatten().filter(|s| s.live()).count();
         self.reveal = live >= 2;
 
+        self.return_uncalled_bet();
         let mut payouts: BTreeMap<usize, (u64, Option<&'static str>)> = BTreeMap::new();
         for pot in self.build_pots() {
             if pot.eligible.is_empty() {
@@ -1096,6 +1148,7 @@ impl Table {
             .into_iter()
             .map(|(seat, (amount, hand))| Award {
                 seat,
+                name: self.seat_name(seat),
                 amount,
                 hand: hand.map(String::from),
             })
@@ -1185,6 +1238,23 @@ mod tests {
     }
 
     #[test]
+    fn spectators_are_connected_players_without_a_seat() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 2, now);
+        assert_eq!(t.spectators(), 0, "seated players aren't watching");
+        t.connect("p0", now);
+        assert_eq!(t.spectators(), 0, "a second tab isn't a spectator");
+        t.connect("watcher", now);
+        t.connect("watcher", now);
+        assert_eq!(t.spectators(), 1, "one person in two tabs counts once");
+        t.disconnect("watcher", now);
+        assert_eq!(t.spectators(), 1);
+        t.disconnect("watcher", now);
+        assert_eq!(t.spectators(), 0);
+    }
+
+    #[test]
     fn seated_chat_uses_seat_name() {
         let now = Instant::now();
         let mut t = table(6);
@@ -1234,7 +1304,33 @@ mod tests {
         assert_eq!(t.stage, Stage::Showdown);
         assert_eq!(total_chips(&t), start);
         assert_eq!(t.awards.len(), 1);
-        assert_eq!(t.awards[0].amount, 15);
+        // The big blind's 5 nobody called goes back; the win is the blinds that were matched.
+        assert_eq!(t.awards[0].amount, 10);
+        assert!(t.log.iter().any(|l| l.starts_with("Uncalled 5 returned to ")));
+    }
+
+    #[test]
+    fn an_uncalled_bet_is_returned_not_announced_as_a_win() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 2, now);
+        t.seat_mut(0).stack = 300;
+        let start = total_chips(&t);
+        t.tick(now + NEXT_HAND_DELAY);
+        // The short stack calls until the big stack moves all-in, then calls all-in for less.
+        while t.stage != Stage::Showdown {
+            let action = if t.to_act == Some(0) {
+                Action::Call
+            } else {
+                Action::AllIn
+            };
+            act_as(&mut t, action, now).unwrap();
+        }
+        assert_eq!(total_chips(&t), start);
+        assert!(t.log.iter().any(|l| l == "Uncalled 700 returned to P1"));
+        let won: u64 = t.awards.iter().map(|a| a.amount).sum();
+        assert_eq!(won, 600, "only the matched 300 each is won");
+        assert_eq!(t.seat(1).stack + t.seat(0).stack, 1300);
     }
 
     #[test]
@@ -1269,6 +1365,38 @@ mod tests {
         }
         assert_eq!(total_chips(&t), start);
         assert_eq!(t.stage, Stage::Showdown);
+    }
+
+    #[test]
+    fn nobody_can_raise_when_every_opponent_is_all_in() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 2, now);
+        t.tick(now + NEXT_HAND_DELAY);
+        let short = t.to_act.unwrap();
+        let big = 1 - short;
+        t.seat_mut(short).stack = 290;
+        act_as(&mut t, Action::AllIn, now).unwrap();
+        assert_eq!(t.to_act, Some(big));
+
+        let view = actions_for(&t, big, now);
+        assert!(!view.can_raise, "no raise controls against an all-in opponent");
+        let err = act_as(&mut t, Action::Raise { amount: 800 }, now).unwrap_err();
+        assert!(err.contains("Everyone else is all-in"), "{err}");
+        for _ in 0..50 {
+            let action = t.bot_action(big);
+            assert!(
+                matches!(action, Action::Call | Action::Fold),
+                "bots never raise here: {action:?}"
+            );
+        }
+
+        // All-in can only match the all-in player.
+        act_as(&mut t, Action::AllIn, now).unwrap();
+        let name = format!("P{big} calls ");
+        assert!(t.log.iter().any(|l| l.starts_with(&name)), "{:?}", t.log);
+        let raise = format!("P{big} raises");
+        assert!(!t.log.iter().any(|l| l.starts_with(&raise)), "{:?}", t.log);
     }
 
     #[test]
@@ -1470,7 +1598,9 @@ mod tests {
             t.seat_bot(now).unwrap();
         }
         let start = total_chips(&t);
-        let mut showdowns = 0;
+        // Distinct hands that reached a showdown: a single showdown lasts many
+        // ticks, so counting ticks would stop during the first hand.
+        let mut finished = std::collections::BTreeSet::new();
         for _ in 0..4000 {
             now += Duration::from_millis(250);
             if t.to_act == Some(0) {
@@ -1483,14 +1613,40 @@ mod tests {
             }
             t.tick(now);
             if t.stage == Stage::Showdown {
-                showdowns += 1;
+                finished.insert(t.hand_id);
             }
             assert_eq!(total_chips(&t), start, "chips must be conserved");
-            if showdowns >= 5 {
+            if finished.len() >= 5 {
                 break;
             }
         }
-        assert!(showdowns >= 5, "bots should finish several hands");
+        assert!(
+            finished.len() >= 5,
+            "bots should finish several hands, got {}",
+            finished.len()
+        );
+    }
+
+    #[test]
+    fn side_pots_split_by_how_much_each_live_player_put_in() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 4, now);
+        for (i, invested) in [100, 1000, 1000, 50].into_iter().enumerate() {
+            let seat = t.seat_mut(i);
+            seat.in_hand = true;
+            seat.invested = invested;
+        }
+        t.seat_mut(3).folded = true;
+
+        // Totals per group of eligible players: the folded 50 is its own level, so
+        // the main pot can come as two pots for the same players.
+        let mut pots: BTreeMap<Vec<usize>, u64> = BTreeMap::new();
+        for pot in t.build_pots() {
+            *pots.entry(pot.eligible).or_default() += pot.amount;
+        }
+        // The folded 50 stays in the main pot, which the short stack can win.
+        assert_eq!(pots, BTreeMap::from([(vec![0, 1, 2], 350), (vec![1, 2], 1800)]));
     }
 
     #[test]
@@ -1600,6 +1756,30 @@ mod tests {
         let later = finish_hand(&mut t, now + AWAY_SEAT_TIMEOUT);
         t.tick(later);
         assert!(t.seats[0].is_none(), "the seat opens for someone else");
+    }
+
+    #[test]
+    fn the_award_keeps_the_winners_name_when_someone_takes_their_seat() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 3, now);
+        t.tick(now + NEXT_HAND_DELAY);
+        let now = now + NEXT_HAND_DELAY;
+        act_as(&mut t, Action::Fold, now).unwrap();
+        act_as(&mut t, Action::Fold, now).unwrap();
+        assert_eq!(t.stage, Stage::Showdown);
+        let winner = t.awards[0].seat;
+        let name = format!("P{winner}");
+        assert_eq!(t.awards[0].name, name);
+
+        t.stand(&format!("p{winner}"), now).unwrap();
+        t.connect("zed", now);
+        t.sit("zed", "Zed", Look::default(), winner, now).unwrap();
+        let view = t.view(Some("zed"), 0, now);
+        assert_eq!(
+            view.awards[0].name, name,
+            "the banner still credits the winner, not Zed"
+        );
     }
 
     #[test]

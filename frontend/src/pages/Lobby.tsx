@@ -7,8 +7,9 @@ import type { TableSummary } from "../types";
 import { BTN_PRIMARY, BTN_SMALL, INPUT, PANEL } from "../ui";
 import { errorMessage } from "../utils/errors";
 import { formatChips } from "../utils/format";
+import { storageBlocked } from "../utils/storage";
 import { LOBBY_STAGE_LABELS } from "../utils/labels";
-import { normalizeTableCode, tablePath } from "../utils/table";
+import { isTableCode, joinCodeFromInput, tablePath } from "../utils/table";
 
 const LABEL = "flex flex-col gap-1 text-[#6b5232]";
 const STEP = "mr-2 inline-grid size-6 place-items-center bg-wood-dark text-[10px] text-gold";
@@ -23,6 +24,7 @@ export function Lobby(props: { navigate: (to: string) => void }) {
   let nameInput: HTMLInputElement | undefined;
   const [busy, setBusy] = createSignal(false);
   const [joinCode, setJoinCode] = createSignal("");
+  const [joinError, setJoinError] = createSignal<string | null>(null);
   const [form, setForm] = createStore({
     name: "Friday night",
     smallBlind: 5,
@@ -87,8 +89,13 @@ export function Lobby(props: { navigate: (to: string) => void }) {
 
   const onJoin = (event: SubmitEvent) => {
     event.preventDefault();
-    const code = joinCode().trim();
-    if (code) enter(code);
+    const code = joinCode();
+    if (!code) return;
+    if (!isTableCode(code)) {
+      setJoinError("Table codes are 4 to 8 letters and numbers. Check the code and try again.");
+      return;
+    }
+    enter(code);
   };
 
   return (
@@ -109,6 +116,11 @@ export function Lobby(props: { navigate: (to: string) => void }) {
             <span class={STEP}>1</span>Your player
           </h2>
           <p class="mt-1 mb-3.5 text-[#7a6442]">Pick a character and a name. This is how you appear at every table.</p>
+          <Show when={storageBlocked()}>
+            <p class="mt-0 mb-3.5 text-red" role="status">
+              Your browser is blocking site storage, so your player is only kept until you close or reload this page.
+            </p>
+          </Show>
           <AvatarCreator
             look={look()}
             onChange={next => {
@@ -134,17 +146,30 @@ export function Lobby(props: { navigate: (to: string) => void }) {
             <div class="mt-3 mb-4 flex flex-wrap items-center gap-3">
               <span class="text-[#6b5232]">Have a code from a friend?</span>
               <form class="flex gap-2" onSubmit={onJoin}>
+                {/* No maxlength: it would cut a pasted invite link down to "https://". */}
                 <input
                   class={`${INPUT} w-[150px] uppercase tracking-[0.1em]`}
                   placeholder="Table code"
-                  maxlength={8}
+                  aria-label="Table code"
+                  aria-invalid={joinError() ? "true" : undefined}
+                  aria-describedby={joinError() ? "join-error" : undefined}
                   value={joinCode()}
-                  onInput={e => setJoinCode(normalizeTableCode(e.currentTarget.value))}
+                  onInput={e => {
+                    setJoinCode(joinCodeFromInput(e.currentTarget.value));
+                    setJoinError(null);
+                  }}
                 />
                 <button class={BTN_SMALL} type="submit">
                   Join
                 </button>
               </form>
+              <Show when={joinError()}>
+                {message => (
+                  <p id="join-error" class="m-0 w-full text-xl text-red" role="alert">
+                    {message()}
+                  </p>
+                )}
+              </Show>
             </div>
             <h3 class="mb-2 text-[10px] text-[#6b5232] [text-shadow:none]">Open tables</h3>
 
