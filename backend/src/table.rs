@@ -1160,6 +1160,23 @@ mod tests {
     }
 
     #[test]
+    fn spectators_are_connected_players_without_a_seat() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 2, now);
+        assert_eq!(t.spectators(), 0, "seated players aren't watching");
+        t.connect("p0", now);
+        assert_eq!(t.spectators(), 0, "a second tab isn't a spectator");
+        t.connect("watcher", now);
+        t.connect("watcher", now);
+        assert_eq!(t.spectators(), 1, "one person in two tabs counts once");
+        t.disconnect("watcher", now);
+        assert_eq!(t.spectators(), 1);
+        t.disconnect("watcher", now);
+        assert_eq!(t.spectators(), 0);
+    }
+
+    #[test]
     fn seated_chat_uses_seat_name() {
         let now = Instant::now();
         let mut t = table(6);
@@ -1244,23 +1261,6 @@ mod tests {
         }
         assert_eq!(total_chips(&t), start);
         assert_eq!(t.stage, Stage::Showdown);
-    }
-
-    #[test]
-    fn spectators_are_connected_players_without_a_seat() {
-        let now = Instant::now();
-        let mut t = table(6);
-        sit_all(&mut t, 2, now);
-        assert_eq!(t.spectators(), 0, "seated players aren't watching");
-        t.connect("p0", now);
-        assert_eq!(t.spectators(), 0, "a second tab isn't a spectator");
-        t.connect("watcher", now);
-        t.connect("watcher", now);
-        assert_eq!(t.spectators(), 1, "one person in two tabs counts once");
-        t.disconnect("watcher", now);
-        assert_eq!(t.spectators(), 1);
-        t.disconnect("watcher", now);
-        assert_eq!(t.spectators(), 0);
     }
 
     #[test]
