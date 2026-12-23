@@ -32,7 +32,9 @@ async fn main() {
         tracing::warn!(
             "no index.html in {} ({}): the UI will return 404s. Build the frontend or set STATIC_DIR",
             static_dir.display(),
-            std::path::absolute(&static_dir).unwrap_or_else(|_| static_dir.clone()).display(),
+            std::path::absolute(&static_dir)
+                .unwrap_or_else(|_| static_dir.clone())
+                .display(),
         );
     }
 

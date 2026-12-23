@@ -82,10 +82,7 @@ async fn create_table(
     Ok(Json(summary))
 }
 
-async fn get_table(
-    State(app): State<AppState>,
-    Path(code): Path<String>,
-) -> Result<Json<TableSummary>, ApiError> {
+async fn get_table(State(app): State<AppState>, Path(code): Path<String>) -> Result<Json<TableSummary>, ApiError> {
     let handle = app
         .lobby
         .touch(&code)
@@ -257,15 +254,11 @@ fn handle_client_message(table: &TableHandle, player: &str, name: &str, text: &s
     }
 }
 
-async fn send_state(
-    sender: &mut SplitSink<WebSocket, Message>,
-    table: &TableHandle,
-    player: &str,
-) -> Result<(), ()> {
+async fn send_state(sender: &mut SplitSink<WebSocket, Message>, table: &TableHandle, player: &str) -> Result<(), ()> {
     let state = {
         let t = table.lock();
         ServerMsg::State {
-            state: t.view(Some(player), t.spectators(), Instant::now()),
+            state: Box::new(t.view(Some(player), t.spectators(), Instant::now())),
         }
     };
     send_json(sender, &state).await
@@ -334,7 +327,12 @@ mod tests {
     #[tokio::test]
     async fn only_messages_that_change_the_table_notify() {
         let lobby = Arc::new(Lobby::default());
-        let table = lobby.create(validate_config(create(5, 10, 1000)).unwrap(), "10.0.0.1".parse().unwrap()).unwrap();
+        let table = lobby
+            .create(
+                validate_config(create(5, 10, 1000)).unwrap(),
+                "10.0.0.1".parse().unwrap(),
+            )
+            .unwrap();
         let mut updates = table.updates.subscribe();
 
         assert!(apply_client_message(&table, "p1", "Ann", "x").is_err());

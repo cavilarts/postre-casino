@@ -360,7 +360,10 @@ mod tests {
         let handle = lobby.insert(config(), ip(1)).unwrap();
         let viewer = lobby.join(&handle.code).unwrap();
         assert_eq!(handle.viewers(), 1);
-        assert!(!handle.joined.load(Ordering::Relaxed), "joined only once the socket is live");
+        assert!(
+            !handle.joined.load(Ordering::Relaxed),
+            "joined only once the socket is live"
+        );
         viewer.mark_joined();
         assert!(handle.joined.load(Ordering::Relaxed));
         assert!(!lobby.remove_if_unwatched(&handle));
@@ -415,7 +418,10 @@ mod tests {
             ..Activity::default()
         };
         assert!(IdleTracker::default().expired(start, old));
-        let joined = Activity { ever_joined: true, ..old };
+        let joined = Activity {
+            ever_joined: true,
+            ..old
+        };
         assert!(!IdleTracker::default().expired(start, joined));
     }
 

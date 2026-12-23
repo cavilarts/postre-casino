@@ -9,7 +9,9 @@ pub enum Action {
     Check,
     Call,
     /// Raise to a total bet of `amount` for this street.
-    Raise { amount: u64 },
+    Raise {
+        amount: u64,
+    },
     AllIn,
 }
 
@@ -60,14 +62,20 @@ pub enum ClientMsg {
     SitIn,
     AddBot,
     RemoveBots,
-    Act { action: Action },
-    Chat { text: String },
+    Act {
+        action: Action,
+    },
+    Chat {
+        text: String,
+    },
 }
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ServerMsg {
-    State { state: TableView },
+    // Boxed so the enum is the size of its small variants (clippy's
+    // large_enum_variant); serde serializes the box as the view itself.
+    State { state: Box<TableView> },
     Error { message: String },
 }
 
@@ -173,16 +181,47 @@ mod tests {
 
     #[test]
     fn look_validation_checks_shared_lists_but_not_swatches() {
-        let look = Look { character: 6, accent: 3, hat: 3, tone: 9, hair: 200, glasses: true };
+        let look = Look {
+            character: 6,
+            accent: 3,
+            hat: 3,
+            tone: 9,
+            hair: 200,
+            glasses: true,
+        };
         assert!(look.is_valid(), "unknown swatch indexes are left to the client");
-        assert!(!Look { character: Look::CHARACTER_COUNT, ..look }.is_valid());
-        assert!(!Look { accent: Look::ACCENT_COUNT, ..look }.is_valid());
-        assert!(!Look { hat: Look::HAT_COUNT, ..look }.is_valid());
+        assert!(
+            !Look {
+                character: Look::CHARACTER_COUNT,
+                ..look
+            }
+            .is_valid()
+        );
+        assert!(
+            !Look {
+                accent: Look::ACCENT_COUNT,
+                ..look
+            }
+            .is_valid()
+        );
+        assert!(
+            !Look {
+                hat: Look::HAT_COUNT,
+                ..look
+            }
+            .is_valid()
+        );
     }
 
     #[test]
     fn look_fields_default_when_missing() {
         let look: Look = serde_json::from_str(r#"{"character":3}"#).unwrap();
-        assert_eq!(look, Look { character: 3, ..Look::default() });
+        assert_eq!(
+            look,
+            Look {
+                character: 3,
+                ..Look::default()
+            }
+        );
     }
 }
