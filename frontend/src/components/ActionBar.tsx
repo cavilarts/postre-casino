@@ -3,6 +3,7 @@ import type { Action, ActionsView } from "../types";
 import { formatChips } from "../utils/format";
 import { INPUT } from "../ui";
 import { Card } from "./Card";
+import { clampChips } from "../utils/chips";
 
 interface ActionBarProps {
   actions: ActionsView;
@@ -41,7 +42,7 @@ export function ActionBar(props: ActionBarProps) {
     setRaiseTo(amount);
   };
 
-  const clampedRaise = () => Math.min(Math.max(raiseTo() || 0, minTo()), maxTo());
+  const clampedRaise = () => clampChips(raiseTo(), minTo(), maxTo());
 
   const submitRaise = () => {
     const to = clampedRaise();

@@ -27,7 +27,8 @@ export function NumberField(props: NumberFieldProps) {
         onInput={e => {
           const raw = e.currentTarget.value;
           setDraft(raw);
-          props.onChange(raw === "" ? 0 : Number(raw));
+          // Whole chips only: the server rejects fractional amounts.
+          props.onChange(raw === "" ? 0 : Math.floor(Number(raw)) || 0);
         }}
         onBlur={() => setDraft(null)}
       />
