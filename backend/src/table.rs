@@ -115,7 +115,8 @@ impl Seat {
 
     /// Disconnected for longer than the grace period.
     fn is_away(&self, now: Instant) -> bool {
-        self.away_since.is_some_and(|since| now.duration_since(since) >= AWAY_GRACE)
+        self.away_since
+            .is_some_and(|since| now.duration_since(since) >= AWAY_GRACE)
     }
 
     fn can_act(&self) -> bool {
@@ -307,7 +308,13 @@ impl Table {
             .collect();
         (1..)
             .flat_map(|round| {
-                BOT_NAMES.iter().map(move |n| if round == 1 { n.to_string() } else { format!("{n} {round}") })
+                BOT_NAMES.iter().map(move |n| {
+                    if round == 1 {
+                        n.to_string()
+                    } else {
+                        format!("{n} {round}")
+                    }
+                })
             })
             .find(|name| !taken.contains(&name.as_str()))
             .expect("there are more names than seats")
@@ -344,7 +351,9 @@ impl Table {
     /// closes they sit out once `AWAY_GRACE` passes; when the last connection
     /// of all closes, no new hand is dealt.
     pub fn disconnect(&mut self, player_id: &str, now: Instant) {
-        let Some(count) = self.connections.get_mut(player_id) else { return };
+        let Some(count) = self.connections.get_mut(player_id) else {
+            return;
+        };
         *count -= 1;
         if *count > 0 {
             return;
@@ -361,11 +370,16 @@ impl Table {
     /// Whether a human still holds a seat. A seat whose player stood up
     /// mid-hand only stays until the hand ends, so it doesn't count.
     pub fn has_humans(&self) -> bool {
-        self.seats.iter().flatten().any(|s| !s.leaving && !s.player_id.starts_with("bot:"))
+        self.seats
+            .iter()
+            .flatten()
+            .any(|s| !s.leaving && !s.player_id.starts_with("bot:"))
     }
 
     fn is_bot(&self, idx: usize) -> bool {
-        self.seats[idx].as_ref().is_some_and(|s| s.player_id.starts_with("bot:"))
+        self.seats[idx]
+            .as_ref()
+            .is_some_and(|s| s.player_id.starts_with("bot:"))
     }
 
     fn leave_seat(&mut self, idx: usize, name: &str, now: Instant) {
@@ -503,7 +517,11 @@ impl Table {
                         is_you: Some(i) == you,
                         is_button: self.button == Some(i),
                         is_turn: self.to_act == Some(i),
-                        hole: if show { s.hole.iter().map(|c| c.code()).collect() } else { Vec::new() },
+                        hole: if show {
+                            s.hole.iter().map(|c| c.code()).collect()
+                        } else {
+                            Vec::new()
+                        },
                     }
                 })
             })
@@ -593,11 +611,7 @@ impl Table {
     }
 
     fn eligible_count(&self, now: Instant) -> usize {
-        self.seats
-            .iter()
-            .flatten()
-            .filter(|s| s.dealable(now))
-            .count()
+        self.seats.iter().flatten().filter(|s| s.dealable(now)).count()
     }
 
     /// Whether a new hand can be dealt: two players can play and someone is
@@ -607,7 +621,11 @@ impl Table {
     fn can_deal(&self, now: Instant) -> bool {
         !self.connections.is_empty()
             && self.eligible_count(now) >= 2
-            && self.seats.iter().flatten().any(|s| s.dealable(now) && !s.player_id.starts_with("bot:"))
+            && self
+                .seats
+                .iter()
+                .flatten()
+                .any(|s| s.dealable(now) && !s.player_id.starts_with("bot:"))
     }
 
     fn push_log(&mut self, msg: String) {
@@ -837,7 +855,14 @@ impl Table {
         // With nobody left to bet against, the last seat with chips only acts
         // to match a live bet bigger than its own; the price alone can be more
         // than anyone put in, as with a big blind posted short.
-        let top = self.seats.iter().flatten().filter(|s| s.live()).map(|s| s.bet).max().unwrap_or(0);
+        let top = self
+            .seats
+            .iter()
+            .flatten()
+            .filter(|s| s.live())
+            .map(|s| s.bet)
+            .max()
+            .unwrap_or(0);
         self.next_seat(self.action_from, |s| {
             s.can_act() && (!s.acted || s.bet < cb) && !(able <= 1 && s.bet >= top)
         })
@@ -1000,7 +1025,10 @@ impl Table {
             match pots.last_mut() {
                 Some(last) if eligible.is_empty() => last.amount += amount,
                 None if eligible.is_empty() => unclaimed += amount,
-                _ => pots.push(Pot { amount: amount + std::mem::take(&mut unclaimed), eligible }),
+                _ => pots.push(Pot {
+                    amount: amount + std::mem::take(&mut unclaimed),
+                    eligible,
+                }),
             }
             prev = level;
         }
@@ -1009,7 +1037,10 @@ impl Table {
             let live: Vec<usize> = (0..self.seats.len())
                 .filter(|&i| self.seats[i].as_ref().is_some_and(|s| s.live()))
                 .collect();
-            pots.push(Pot { amount: unclaimed, eligible: live });
+            pots.push(Pot {
+                amount: unclaimed,
+                eligible: live,
+            });
         }
         pots
     }
@@ -1404,7 +1435,10 @@ mod tests {
         act_as(&mut t, Action::Call, now).unwrap();
         assert_eq!(t.to_act, Some(a));
         let view = actions_for(&t, a, now);
-        assert!(view.can_raise, "a player who only checked may raise a short opening bet");
+        assert!(
+            view.can_raise,
+            "a player who only checked may raise a short opening bet"
+        );
         assert_eq!(view.min_raise_to, 15);
         act_as(&mut t, Action::Raise { amount: 15 }, now).unwrap();
     }
@@ -1440,7 +1474,11 @@ mod tests {
         for _ in 0..4000 {
             now += Duration::from_millis(250);
             if t.to_act == Some(0) {
-                let action = if t.current_bet == t.seat(0).bet { Action::Check } else { Action::Fold };
+                let action = if t.current_bet == t.seat(0).bet {
+                    Action::Check
+                } else {
+                    Action::Fold
+                };
                 t.act("p0", action, now).unwrap();
             }
             t.tick(now);
@@ -1471,7 +1509,10 @@ mod tests {
     fn finish_hand(t: &mut Table, mut now: Instant) -> Instant {
         while t.stage.is_betting() {
             now += Duration::from_millis(250);
-            if let Some(idx) = t.to_act.filter(|&i| t.seat(i).away_since.is_none() && t.seat(i).sitting_out_since.is_none()) {
+            if let Some(idx) = t
+                .to_act
+                .filter(|&i| t.seat(i).away_since.is_none() && t.seat(i).sitting_out_since.is_none())
+            {
                 t.take_action(idx, Action::Call, now);
             } else {
                 t.tick(now);
@@ -1608,7 +1649,10 @@ mod tests {
         assert!(!t.reveal);
         assert!(t.board.is_empty());
         assert!(t.awards.is_empty());
-        assert!(t.seats.iter().flatten().all(|s| s.hole.is_empty()), "nobody's cards stay face up");
+        assert!(
+            t.seats.iter().flatten().all(|s| s.hole.is_empty()),
+            "nobody's cards stay face up"
+        );
     }
 
     #[test]
@@ -1709,11 +1753,18 @@ mod tests {
                 while t.stage.is_betting() {
                     let idx = t.to_act.unwrap();
                     now += Duration::from_millis(250);
-                    let action = if t.current_bet > t.seat(idx).bet { Action::Call } else { Action::Check };
+                    let action = if t.current_bet > t.seat(idx).bet {
+                        Action::Call
+                    } else {
+                        Action::Check
+                    };
                     t.act(&format!("p{idx}"), action, now).unwrap();
                 }
             }
-            assert!(t.seat(0).sitting_out_since.is_none(), "timeouts between actions don't add up");
+            assert!(
+                t.seat(0).sitting_out_since.is_none(),
+                "timeouts between actions don't add up"
+            );
         }
     }
 
@@ -1734,7 +1785,10 @@ mod tests {
         t.disconnect("p0", now);
         t.connect("p0", now);
         t.tick(now + NEXT_HAND_DELAY);
-        assert!(!t.stage.is_betting(), "the client reconnecting on its own isn't coming back");
+        assert!(
+            !t.stage.is_betting(),
+            "the client reconnecting on its own isn't coming back"
+        );
 
         t.sit_in("p0", now).unwrap();
         assert_eq!(t.seat(0).timeouts, 0);
@@ -1838,14 +1892,28 @@ mod tests {
         t.tick(now + NEXT_HAND_DELAY);
         assert_eq!(t.stage, Stage::Preflop);
         assert!(t.remove_bots("watcher", now).is_err(), "a spectator can't remove bots");
-        assert!(t.seats.iter().flatten().filter(|s| !s.folded).count() == 3, "nobody is folded out");
+        assert!(
+            t.seats.iter().flatten().filter(|s| !s.folded).count() == 3,
+            "nobody is folded out"
+        );
 
         t.remove_bots("p0", now).unwrap();
-        assert!(t.seats.iter().flatten().filter(|s| s.player_id.starts_with("bot:")).all(|s| s.folded));
+        assert!(
+            t.seats
+                .iter()
+                .flatten()
+                .filter(|s| s.player_id.starts_with("bot:"))
+                .all(|s| s.folded)
+        );
     }
 
     fn bot_names(t: &Table) -> Vec<String> {
-        t.seats.iter().flatten().filter(|s| s.player_id.starts_with("bot:")).map(|s| s.name.clone()).collect()
+        t.seats
+            .iter()
+            .flatten()
+            .filter(|s| s.player_id.starts_with("bot:"))
+            .map(|s| s.name.clone())
+            .collect()
     }
 
     #[test]
@@ -1858,7 +1926,11 @@ mod tests {
         assert_eq!(bot_names(&t), ["Ace", "Bluff"]);
 
         // Ace busts and leaves; the next bot must not be a second Bluff.
-        let ace = t.seats.iter().position(|s| s.as_ref().is_some_and(|s| s.name == "Ace")).unwrap();
+        let ace = t
+            .seats
+            .iter()
+            .position(|s| s.as_ref().is_some_and(|s| s.name == "Ace"))
+            .unwrap();
         t.seats[ace] = None;
         t.add_bot("p0", now).unwrap();
         let mut names = bot_names(&t);
@@ -1997,8 +2069,7 @@ mod tests {
         assert_eq!(t.board.len(), 5);
         assert!(t.seats[shorty].is_none(), "the seat empties after the hand");
         let left: u64 = t.seats.iter().flatten().map(|s| s.stack).sum();
-        let shorty_won: u64 =
-            t.awards.iter().filter(|a| a.seat == shorty).map(|a| a.amount).sum();
+        let shorty_won: u64 = t.awards.iter().filter(|a| a.seat == shorty).map(|a| a.amount).sum();
         assert_eq!(left + shorty_won, start, "only the leaver's winnings leave with them");
     }
 
@@ -2067,6 +2138,11 @@ mod tests {
         assert!(t.seat(0).leaving, "the seat stays until the hand ends");
         assert!(t.add_bot("p0", now).is_err());
         assert!(t.remove_bots("p0", now).is_err());
-        assert!(t.seats.iter().flatten().any(|s| s.player_id.starts_with("bot:") && !s.folded));
+        assert!(
+            t.seats
+                .iter()
+                .flatten()
+                .any(|s| s.player_id.starts_with("bot:") && !s.folded)
+        );
     }
 }

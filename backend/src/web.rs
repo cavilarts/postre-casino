@@ -82,10 +82,7 @@ async fn create_table(
     Ok(Json(summary))
 }
 
-async fn get_table(
-    State(app): State<AppState>,
-    Path(code): Path<String>,
-) -> Result<Json<TableSummary>, ApiError> {
+async fn get_table(State(app): State<AppState>, Path(code): Path<String>) -> Result<Json<TableSummary>, ApiError> {
     let handle = app
         .lobby
         .touch(&code)
@@ -248,11 +245,7 @@ fn handle_client_message(table: &TableHandle, player: &str, name: &str, text: &s
     }
 }
 
-async fn send_state(
-    sender: &mut SplitSink<WebSocket, Message>,
-    table: &TableHandle,
-    player: &str,
-) -> Result<(), ()> {
+async fn send_state(sender: &mut SplitSink<WebSocket, Message>, table: &TableHandle, player: &str) -> Result<(), ()> {
     let state = {
         let t = table.lock();
         ServerMsg::State {

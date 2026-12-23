@@ -203,7 +203,10 @@ mod tests {
     #[test]
     fn describes_made_hands() {
         assert_eq!(best_hand(&cards("Kh Kd 2c 5s 9h 3d 7c")).describe(), "Pair of Kings");
-        assert_eq!(best_hand(&cards("Qs Qh 4d 4c 8h 2d 9s")).describe(), "Two pair, Queens and Fours");
+        assert_eq!(
+            best_hand(&cards("Qs Qh 4d 4c 8h 2d 9s")).describe(),
+            "Two pair, Queens and Fours"
+        );
         assert_eq!(best_hand(&cards("2h 5h 9h Jh Kh 3c 4d")).describe(), "Flush, King high");
     }
 
@@ -211,9 +214,18 @@ mod tests {
     fn names_starting_hands() {
         use crate::poker::card::Suit;
         let card = |rank, suit| Card { rank, suit };
-        assert_eq!(starting_hand(card(14, Suit::Spades), card(14, Suit::Hearts)), "Pocket Aces");
-        assert_eq!(starting_hand(card(13, Suit::Hearts), card(14, Suit::Hearts)), "Ace King suited");
-        assert_eq!(starting_hand(card(14, Suit::Clubs), card(7, Suit::Hearts)), "Ace Seven offsuit");
+        assert_eq!(
+            starting_hand(card(14, Suit::Spades), card(14, Suit::Hearts)),
+            "Pocket Aces"
+        );
+        assert_eq!(
+            starting_hand(card(13, Suit::Hearts), card(14, Suit::Hearts)),
+            "Ace King suited"
+        );
+        assert_eq!(
+            starting_hand(card(14, Suit::Clubs), card(7, Suit::Hearts)),
+            "Ace Seven offsuit"
+        );
     }
 
     #[test]
