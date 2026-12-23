@@ -481,6 +481,12 @@ impl Table {
         false
     }
 
+    /// People watching without a seat: distinct connected player ids, so a
+    /// second tab doesn't count twice and seated players don't count at all.
+    pub fn spectators(&self) -> usize {
+        self.connections.keys().filter(|id| self.seat_of(id).is_none()).count()
+    }
+
     pub fn view(&self, viewer: Option<&str>, viewers: usize, now: Instant) -> TableView {
         let you = viewer.and_then(|p| self.seat_of(p));
         let pot: u64 = self.seats.iter().flatten().map(|s| s.invested).sum();
@@ -1194,6 +1200,23 @@ mod tests {
 
     fn total_chips(t: &Table) -> u64 {
         t.seats.iter().flatten().map(|s| s.stack + s.invested).sum()
+    }
+
+    #[test]
+    fn spectators_are_connected_players_without_a_seat() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 2, now);
+        assert_eq!(t.spectators(), 0, "seated players aren't watching");
+        t.connect("p0", now);
+        assert_eq!(t.spectators(), 0, "a second tab isn't a spectator");
+        t.connect("watcher", now);
+        t.connect("watcher", now);
+        assert_eq!(t.spectators(), 1, "one person in two tabs counts once");
+        t.disconnect("watcher", now);
+        assert_eq!(t.spectators(), 1);
+        t.disconnect("watcher", now);
+        assert_eq!(t.spectators(), 0);
     }
 
     #[test]
