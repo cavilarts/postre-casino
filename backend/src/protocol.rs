@@ -107,6 +107,9 @@ pub struct Award {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatMessage {
+    /// Increases by one per message at the table, so a client can tell
+    /// messages apart and follow each one as the oldest are dropped.
+    pub id: u64,
     pub name: String,
     pub text: String,
     /// Sent by someone without a seat at the table.
