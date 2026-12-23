@@ -64,7 +64,7 @@ export function Sidebar(props: SidebarProps) {
   createEffect(
     () => props.chat,
     chat => {
-      if (sameEntries(chat, shownChat, (a, b) => a.name === b.name && a.text === b.text && a.spectator === b.spectator)) return;
+      if (sameEntries(chat, shownChat, (a, b) => a.id === b.id)) return;
       shownChat = chat;
       if (chatEl && followChat) chatEl.scrollTop = chatEl.scrollHeight;
     },
@@ -152,9 +152,10 @@ export function Sidebar(props: SidebarProps) {
           Table chat <span class="text-xl text-[#7a6442]">{props.viewers} watching</span>
         </h3>
         <div class={SCROLL} ref={el => (chatEl = el)} onScroll={onScroll}>
-          {/* Messages have no id and every state message brings new objects, so match rows
-              by position: an unchanged row keeps its node and any text selected in it. */}
-          <For each={props.chat} keyed={false}>
+          {/* Keyed by the server's message id: every state message brings new objects, and
+              once the oldest messages are dropped the rest shift up, so a row must follow its
+              own message to keep its node (and any text selected in it). */}
+          <For each={props.chat} keyed={msg => msg.id}>
             {msg => (
               <div class="text-ink">
                 <strong class="font-normal text-red">{msg().name}</strong>
