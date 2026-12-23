@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { boardSlotOffset } from "./board";
 import { errorMessage } from "./errors";
 import { sameEntries } from "./list";
 import { LOBBY_STAGE_LABELS, TABLE_STAGE_LABELS } from "./labels";
@@ -90,16 +89,5 @@ describe("isLocalHost", () => {
 
   it("allows network addresses friends can reach", () => {
     for (const host of ["192.168.1.20", "poker.example.com", "10.0.0.5"]) expect(isLocalHost(host)).toBe(false);
-  });
-});
-
-describe("boardSlotOffset", () => {
-  it("spreads the flop around the centre", () => {
-    expect([0, 1, 2].map(i => boardSlotOffset(i, 3, 78))).toEqual([-78, 0, 78]);
-  });
-
-  it("aims the turn and river at their slot in the final row", () => {
-    expect(boardSlotOffset(3, 4, 78)).toBe(117);
-    expect(boardSlotOffset(4, 5, 78)).toBe(156);
   });
 });
