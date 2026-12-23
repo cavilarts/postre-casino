@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { createMemo, Show, untrack } from "solid-js";
 import { holeDelay } from "../dealing";
 import { formatChips } from "../utils/format";
 import { isCompact } from "../utils/media";
@@ -52,6 +52,7 @@ export function SeatSpot(props: SeatSpotProps) {
           <Occupied
             seat={s()}
             stage={props.view.stage}
+            handId={props.view.handId}
             secondsLeft={props.secondsLeft}
             fraction={props.fraction}
           />
@@ -64,6 +65,7 @@ export function SeatSpot(props: SeatSpotProps) {
 function Occupied(props: {
   seat: SeatView;
   stage: string;
+  handId: number;
   secondsLeft: number | null;
   fraction: number | null;
 }) {
@@ -78,6 +80,11 @@ function Occupied(props: {
     return null;
   };
   const showCards = () => props.seat.inHand || props.seat.hole.length > 0;
+  /**
+   * Changes once per deal, so the cards below remount and replay their deal-in
+   * animation even when the last hand's cards were still showing after a showdown.
+   */
+  const dealt = createMemo(() => (showCards() ? `hand-${props.handId}` : null));
   const urgent = () => (props.secondsLeft ?? 99) <= 8;
 
   return (
@@ -171,20 +178,27 @@ function Occupied(props: {
           {props.secondsLeft}s
         </div>
       ) : null}
-      {showCards() ? (
-        <div class="mt-1.5 flex min-h-[46px] justify-center gap-1 max-sm:mt-1 max-sm:min-h-6 max-sm:gap-0.5">
-          <Card
-            code={props.seat.hole[0]}
-            class={props.seat.hole[0] ? CARD_FACE_SIZE : CARD_BACK_SIZE}
-            delay={holeDelay(props.seat.seat, 0)}
-          />
-          <Card
-            code={props.seat.hole[1]}
-            class={props.seat.hole[1] ? CARD_FACE_SIZE : CARD_BACK_SIZE}
-            delay={holeDelay(props.seat.seat, 1)}
-          />
-        </div>
-      ) : null}
+      <Show when={dealt()} keyed>
+        {_hand => {
+          // Read once per deal: holeDelay counts down from the deal, so re-reading it on a
+          // later update would shorten the delay of an animation that is already running.
+          const delays = untrack(() => [holeDelay(props.seat.seat, 0), holeDelay(props.seat.seat, 1)]);
+          return (
+            <div class="mt-1.5 flex min-h-[46px] justify-center gap-1 max-sm:mt-1 max-sm:min-h-6 max-sm:gap-0.5">
+              <Card
+                code={props.seat.hole[0]}
+                class={props.seat.hole[0] ? CARD_FACE_SIZE : CARD_BACK_SIZE}
+                delay={delays[0]}
+              />
+              <Card
+                code={props.seat.hole[1]}
+                class={props.seat.hole[1] ? CARD_FACE_SIZE : CARD_BACK_SIZE}
+                delay={delays[1]}
+              />
+            </div>
+          );
+        }}
+      </Show>
     </div>
   );
 }
