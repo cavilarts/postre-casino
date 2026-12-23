@@ -129,15 +129,17 @@ export function Sidebar(props: SidebarProps) {
           Table chat <span class="text-xl text-[#7a6442]">{props.viewers} watching</span>
         </h3>
         <div class={SCROLL} ref={el => (chatEl = el)}>
-          <For each={props.chat}>
+          {/* Messages have no id and every state message brings new objects, so match rows
+              by position: an unchanged row keeps its node and any text selected in it. */}
+          <For each={props.chat} keyed={false}>
             {msg => (
               <div class="text-ink">
-                <strong class="font-normal text-red">{msg.name}</strong>
-                <Show when={msg.spectator}>
+                <strong class="font-normal text-red">{msg().name}</strong>
+                <Show when={msg().spectator}>
                   {" "}
                   <span class="text-[#7a6442]">(watching)</span>
                 </Show>{" "}
-                {msg.text}
+                {msg().text}
               </div>
             )}
           </For>
