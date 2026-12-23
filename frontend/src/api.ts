@@ -1,5 +1,6 @@
 import { DEFAULT_LOOK, type Look, sanitizeLook } from "./avatar/look";
 import type { TableSummary } from "./types";
+import { readStored, writeStored } from "./utils/storage";
 
 export interface Identity {
   playerId: string;
@@ -17,16 +18,16 @@ function randomId(): string {
 }
 
 export function loadIdentity(): Identity {
-  let playerId = localStorage.getItem(ID_KEY);
+  let playerId = readStored(ID_KEY);
   if (!playerId) {
     playerId = randomId();
-    localStorage.setItem(ID_KEY, playerId);
+    writeStored(ID_KEY, playerId);
   }
-  return { playerId, name: localStorage.getItem(NAME_KEY) ?? "" };
+  return { playerId, name: readStored(NAME_KEY) ?? "" };
 }
 
 export function saveName(name: string): void {
-  localStorage.setItem(NAME_KEY, name);
+  writeStored(NAME_KEY, name);
 }
 
 export interface NewTable {
@@ -84,7 +85,7 @@ const LOOK_KEY = "poker.look";
 
 export function loadLook(): Look {
   try {
-    const raw = localStorage.getItem(LOOK_KEY);
+    const raw = readStored(LOOK_KEY);
     if (raw) return sanitizeLook(JSON.parse(raw));
   } catch {
     // fall through to the default look
@@ -93,5 +94,5 @@ export function loadLook(): Look {
 }
 
 export function saveLook(look: Look): void {
-  localStorage.setItem(LOOK_KEY, JSON.stringify(look));
+  writeStored(LOOK_KEY, JSON.stringify(look));
 }

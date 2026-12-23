@@ -7,6 +7,7 @@ import type { TableSummary } from "../types";
 import { BTN_PRIMARY, BTN_SMALL, INPUT, PANEL } from "../ui";
 import { errorMessage } from "../utils/errors";
 import { formatChips } from "../utils/format";
+import { storageBlocked } from "../utils/storage";
 import { LOBBY_STAGE_LABELS } from "../utils/labels";
 import { normalizeTableCode, tablePath } from "../utils/table";
 
@@ -16,6 +17,8 @@ const STEP = "mr-2 inline-grid size-6 place-items-center bg-wood-dark text-[10px
 export function Lobby(props: { navigate: (to: string) => void }) {
   const [name, setName] = createSignal(loadIdentity().name);
   const [look, setLook] = createSignal(loadLook());
+  // Read after loadIdentity/loadLook, which are what find out.
+  const unsaved = storageBlocked();
   const [tables, setTables] = createSignal<TableSummary[]>([]);
   const [listError, setListError] = createSignal<string | null>(null);
   const [nameError, setNameError] = createSignal<string | null>(null);
@@ -109,6 +112,11 @@ export function Lobby(props: { navigate: (to: string) => void }) {
             <span class={STEP}>1</span>Your player
           </h2>
           <p class="mt-1 mb-3.5 text-[#7a6442]">Pick a character and a name. This is how you appear at every table.</p>
+          <Show when={unsaved}>
+            <p class="mt-0 mb-3.5 text-red" role="status">
+              Your browser is blocking site storage, so your player is only kept until you close or reload this page.
+            </p>
+          </Show>
           <AvatarCreator
             look={look()}
             onChange={next => {
