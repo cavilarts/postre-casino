@@ -70,7 +70,7 @@ Environment variables:
 | Variable     | Default                       | Purpose                       |
 | ------------ | ----------------------------- | ----------------------------- |
 | `PORT`       | `3000`                        | HTTP port                     |
-| `STATIC_DIR` | `../frontend/dist`            | Built frontend to serve       |
+| `STATIC_DIR` | `../frontend/dist`            | Built frontend to serve, relative to the working directory |
 | `RUST_LOG`   | `poker_server=info,...`       | Log filter                    |
 | `TRUST_PROXY` | unset                        | Set to `1` behind a reverse proxy so per-client limits use `X-Forwarded-For` |
 

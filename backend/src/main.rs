@@ -23,10 +23,18 @@ async fn main() {
         )
         .init();
 
-    let static_dir = std::env::var("STATIC_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../frontend/dist")));
+    // Relative to the working directory (`backend/` when run with cargo), so a
+    // copied or containerized binary serves the UI next to it, not the checkout
+    // it was built in.
+    let static_dir = std::env::var("STATIC_DIR").map_or_else(|_| PathBuf::from("../frontend/dist"), PathBuf::from);
     let index = static_dir.join("index.html");
+    if !index.is_file() {
+        tracing::warn!(
+            "no index.html in {} ({}): the UI will return 404s. Build the frontend or set STATIC_DIR",
+            static_dir.display(),
+            std::path::absolute(&static_dir).unwrap_or_else(|_| static_dir.clone()).display(),
+        );
+    }
 
     let state = AppState {
         lobby: Arc::new(Lobby::default()),
