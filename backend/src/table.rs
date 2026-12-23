@@ -1241,28 +1241,6 @@ mod tests {
     }
 
     #[test]
-    fn side_pots_split_by_how_much_each_live_player_put_in() {
-        let now = Instant::now();
-        let mut t = table(6);
-        sit_all(&mut t, 4, now);
-        for (i, invested) in [100, 1000, 1000, 50].into_iter().enumerate() {
-            let seat = t.seat_mut(i);
-            seat.in_hand = true;
-            seat.invested = invested;
-        }
-        t.seat_mut(3).folded = true;
-
-        // Totals per group of eligible players: the folded 50 is its own level, so
-        // the main pot can come as two pots for the same players.
-        let mut pots: BTreeMap<Vec<usize>, u64> = BTreeMap::new();
-        for pot in t.build_pots() {
-            *pots.entry(pot.eligible).or_default() += pot.amount;
-        }
-        // The folded 50 stays in the main pot, which the short stack can win.
-        assert_eq!(pots, BTreeMap::from([(vec![0, 1, 2], 350), (vec![1, 2], 1800)]));
-    }
-
-    #[test]
     fn min_raise_is_enforced() {
         let now = Instant::now();
         let mut t = table(6);
@@ -1477,6 +1455,28 @@ mod tests {
             }
         }
         assert!(finished.len() >= 5, "bots should finish several hands, got {}", finished.len());
+    }
+
+    #[test]
+    fn side_pots_split_by_how_much_each_live_player_put_in() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 4, now);
+        for (i, invested) in [100, 1000, 1000, 50].into_iter().enumerate() {
+            let seat = t.seat_mut(i);
+            seat.in_hand = true;
+            seat.invested = invested;
+        }
+        t.seat_mut(3).folded = true;
+
+        // Totals per group of eligible players: the folded 50 is its own level, so
+        // the main pot can come as two pots for the same players.
+        let mut pots: BTreeMap<Vec<usize>, u64> = BTreeMap::new();
+        for pot in t.build_pots() {
+            *pots.entry(pot.eligible).or_default() += pot.amount;
+        }
+        // The folded 50 stays in the main pot, which the short stack can win.
+        assert_eq!(pots, BTreeMap::from([(vec![0, 1, 2], 350), (vec![1, 2], 1800)]));
     }
 
     #[test]
