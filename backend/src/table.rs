@@ -970,6 +970,29 @@ impl Table {
         self.advance(now);
     }
 
+    /// Gives a live player back the part of their bet nobody matched (a bet
+    /// called all-in for less, or everyone folding to it). Left in, it would
+    /// become a pot only they can win and be announced as a win, even for a
+    /// player who lost the hand.
+    fn return_uncalled_bet(&mut self) {
+        let mut invested: Vec<(usize, u64)> = (0..self.seats.len())
+            .filter_map(|i| self.seats[i].as_ref().map(|s| (i, s.invested)))
+            .collect();
+        invested.sort_unstable_by_key(|&(_, v)| std::cmp::Reverse(v));
+        let Some(&(top, most)) = invested.first() else { return };
+        let next = invested.get(1).map_or(0, |&(_, v)| v);
+        // Chips a folded player left behind stay in the pot.
+        if most <= next || !self.seat(top).live() {
+            return;
+        }
+        let excess = most - next;
+        let seat = self.seat_mut(top);
+        seat.invested -= excess;
+        seat.stack += excess;
+        let name = self.seat_name(top);
+        self.push_log(format!("Uncalled {excess} returned to {name}"));
+    }
+
     fn build_pots(&self) -> Vec<Pot> {
         let mut levels: Vec<u64> = self
             .seats
@@ -1020,6 +1043,7 @@ impl Table {
         let live = self.seats.iter().flatten().filter(|s| s.live()).count();
         self.reveal = live >= 2;
 
+        self.return_uncalled_bet();
         let mut payouts: BTreeMap<usize, (u64, Option<&'static str>)> = BTreeMap::new();
         for pot in self.build_pots() {
             if pot.eligible.is_empty() {
@@ -1203,7 +1227,29 @@ mod tests {
         assert_eq!(t.stage, Stage::Showdown);
         assert_eq!(total_chips(&t), start);
         assert_eq!(t.awards.len(), 1);
-        assert_eq!(t.awards[0].amount, 15);
+        // The big blind's 5 nobody called goes back; the win is the blinds that were matched.
+        assert_eq!(t.awards[0].amount, 10);
+        assert!(t.log.iter().any(|l| l.starts_with("Uncalled 5 returned to ")));
+    }
+
+    #[test]
+    fn an_uncalled_bet_is_returned_not_announced_as_a_win() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 2, now);
+        t.seat_mut(0).stack = 300;
+        let start = total_chips(&t);
+        t.tick(now + NEXT_HAND_DELAY);
+        // The short stack calls until the big stack moves all-in, then calls all-in for less.
+        while t.stage != Stage::Showdown {
+            let action = if t.to_act == Some(0) { Action::Call } else { Action::AllIn };
+            act_as(&mut t, action, now).unwrap();
+        }
+        assert_eq!(total_chips(&t), start);
+        assert!(t.log.iter().any(|l| l == "Uncalled 700 returned to P1"));
+        let won: u64 = t.awards.iter().map(|a| a.amount).sum();
+        assert_eq!(won, 600, "only the matched 300 each is won");
+        assert_eq!(t.seat(1).stack + t.seat(0).stack, 1300);
     }
 
     #[test]
