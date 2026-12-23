@@ -28,6 +28,8 @@ const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub struct AppState {
+    #[expect(dead_code, reason = "nothing reads the database until accounts land")]
+    pub db: sqlx::SqlitePool,
     pub lobby: Arc<Lobby>,
     /// Take the client address from `X-Forwarded-For` (set when running behind
     /// a reverse proxy) instead of the TCP peer.

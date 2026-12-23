@@ -2,7 +2,8 @@
 
 A multiplayer poker game for playing with friends in the browser.
 
-- **Backend:** Rust (axum + tokio), WebSockets for live tables, in-memory state.
+- **Backend:** Rust (axum + tokio), WebSockets for live tables, in-memory table
+  state, SQLite (sqlx) for data that outlives a restart.
 - **Frontend:** SolidJS 2.0 (Vite).
 
 ## Features
@@ -27,6 +28,8 @@ backend/            Rust server
   src/lobby.rs      table registry + per-table ticker
   src/web.rs        REST (/api/tables) and WebSocket (/ws/:code)
   src/protocol.rs   wire types
+  src/db.rs         SQLite pool + migrations
+  migrations/       SQL migrations, applied at startup
 frontend/           Solid 2.0 app
   src/pages/        Lobby, TablePage
   src/components/   Card, Seat, ActionBar, Sidebar
@@ -71,6 +74,7 @@ Environment variables:
 | ------------ | ----------------------------- | ----------------------------- |
 | `PORT`       | `3000`                        | HTTP port                     |
 | `STATIC_DIR` | `../frontend/dist`            | Built frontend to serve, relative to the working directory |
+| `DATABASE_URL` | `sqlite://poker.db`       | SQLite database, relative to the working directory; created on first run |
 | `RUST_LOG`   | `poker_server=info,...`       | Log filter                    |
 | `TRUST_PROXY` | unset                        | Set to `1` behind a reverse proxy so per-client limits use `X-Forwarded-For` |
 

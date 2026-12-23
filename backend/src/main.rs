@@ -1,3 +1,4 @@
+mod db;
 mod lobby;
 mod poker;
 mod protocol;
@@ -38,7 +39,17 @@ async fn main() {
         );
     }
 
+    let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| db::DEFAULT_URL.into());
+    let db = match db::connect(&database_url).await {
+        Ok(pool) => pool,
+        Err(err) => {
+            tracing::error!("can't open the database at {database_url}: {err}");
+            std::process::exit(1);
+        }
+    };
+
     let state = AppState {
+        db,
         lobby: Arc::new(Lobby::default()),
         trust_proxy: std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")),
     };
