@@ -1089,6 +1089,7 @@ impl Table {
             .into_iter()
             .map(|(seat, (amount, hand))| Award {
                 seat,
+                name: self.seat_name(seat),
                 amount,
                 hand: hand.map(String::from),
             })
@@ -1605,6 +1606,27 @@ mod tests {
         let later = finish_hand(&mut t, now + AWAY_SEAT_TIMEOUT);
         t.tick(later);
         assert!(t.seats[0].is_none(), "the seat opens for someone else");
+    }
+
+    #[test]
+    fn the_award_keeps_the_winners_name_when_someone_takes_their_seat() {
+        let now = Instant::now();
+        let mut t = table(6);
+        sit_all(&mut t, 3, now);
+        t.tick(now + NEXT_HAND_DELAY);
+        let now = now + NEXT_HAND_DELAY;
+        act_as(&mut t, Action::Fold, now).unwrap();
+        act_as(&mut t, Action::Fold, now).unwrap();
+        assert_eq!(t.stage, Stage::Showdown);
+        let winner = t.awards[0].seat;
+        let name = format!("P{winner}");
+        assert_eq!(t.awards[0].name, name);
+
+        t.stand(&format!("p{winner}"), now).unwrap();
+        t.connect("zed", now);
+        t.sit("zed", "Zed", Look::default(), winner, now).unwrap();
+        let view = t.view(Some("zed"), 0, now);
+        assert_eq!(view.awards[0].name, name, "the banner still credits the winner, not Zed");
     }
 
     #[test]
