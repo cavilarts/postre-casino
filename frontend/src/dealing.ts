@@ -1,4 +1,5 @@
 import { CARD_BACK_FRAME, CARD_BACK_PATTERN } from "./ui";
+import { boardSlotOffset } from "./utils/board";
 import { isCompact } from "./utils/media";
 
 export const TURN_MS = 30_000;
@@ -6,8 +7,11 @@ export const TURN_MS = 30_000;
 const FLIGHT_MS = 420;
 const DEAL_STEP_MS = 150;
 const BOARD_STEP_MS = 230;
-/** Horizontal distance between board cards: card width plus gap. */
-const BOARD_PITCH = 72;
+/**
+ * Horizontal distance between board cards (card width plus gap, from TablePage's
+ * board classes), used before any board card is on screen to measure.
+ */
+const BOARD_PITCH = 78;
 const BOARD_PITCH_COMPACT = 34;
 
 export interface DealContext {
@@ -108,9 +112,19 @@ export function dealBoard(ctx: DealContext, from: number, to: number) {
     return;
   }
   timing.boardFrom = from;
-  const count = to - from;
+  const pitch = boardPitch(boardEl);
   for (let i = from; i < to; i++) {
-    const offset = (i - from - (count - 1) / 2) * (isCompact() ? BOARD_PITCH_COMPACT : BOARD_PITCH);
-    fly(ctx, boardEl, (i - from) * BOARD_STEP_MS, offset, 0);
+    fly(ctx, boardEl, (i - from) * BOARD_STEP_MS, boardSlotOffset(i, to, pitch), 0);
   }
+}
+
+/** Distance between two rendered board cards, or the CSS value when fewer than two are showing. */
+function boardPitch(boardEl: Element): number {
+  // Board cards are always face up, so they hold an <svg>; the empty-board dash doesn't.
+  const [first, second] = Array.from(boardEl.children).filter(el => el.querySelector("svg"));
+  if (first && second) {
+    const pitch = second.getBoundingClientRect().left - first.getBoundingClientRect().left;
+    if (pitch > 0) return pitch;
+  }
+  return isCompact() ? BOARD_PITCH_COMPACT : BOARD_PITCH;
 }
