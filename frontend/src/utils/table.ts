@@ -12,3 +12,8 @@ export function tablePath(code: string): string {
 export function tableInviteUrl(code: string): string {
   return `${location.origin}${tablePath(code)}`;
 }
+
+/** Whether links built from this page only work on this computer. */
+export function isLocalHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "[::1]" || hostname.startsWith("127.") || hostname.endsWith(".localhost");
+}
