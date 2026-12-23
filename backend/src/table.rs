@@ -453,39 +453,39 @@ impl Table {
             self.take_action(idx, action, now);
             return true;
         }
-        if let (Some(idx), Some(due)) = (self.to_act, self.bot_due) {
-            if now >= due {
-                self.bot_due = None;
-                let action = self.bot_action(idx);
-                self.take_action(idx, action, now);
-                return true;
-            }
+        if let (Some(idx), Some(due)) = (self.to_act, self.bot_due)
+            && now >= due
+        {
+            self.bot_due = None;
+            let action = self.bot_action(idx);
+            self.take_action(idx, action, now);
+            return true;
         }
-        if let (Some(idx), Some(deadline)) = (self.to_act, self.deadline) {
-            if now >= deadline {
-                let name = self.seat_name(idx);
-                let to_call = self.current_bet.saturating_sub(self.seat(idx).bet);
-                self.push_log(format!("{name} ran out of time"));
-                let seat = self.seat_mut(idx);
-                // A connection that dropped this turn is a network blip, not
-                // idling; `AWAY_GRACE` and `AWAY_SEAT_TIMEOUT` handle it.
-                if seat.away_since.is_none() {
-                    seat.timeouts = seat.timeouts.saturating_add(1);
-                }
-                if seat.timeouts >= IDLE_TIMEOUTS && seat.sitting_out_since.is_none() {
-                    seat.sitting_out_since = Some(now);
-                    self.push_log(format!("{name} is sitting out"));
-                }
-                let action = if to_call == 0 { Action::Check } else { Action::Fold };
-                self.take_action(idx, action, now);
-                return true;
+        if let (Some(idx), Some(deadline)) = (self.to_act, self.deadline)
+            && now >= deadline
+        {
+            let name = self.seat_name(idx);
+            let to_call = self.current_bet.saturating_sub(self.seat(idx).bet);
+            self.push_log(format!("{name} ran out of time"));
+            let seat = self.seat_mut(idx);
+            // A connection that dropped this turn is a network blip, not
+            // idling; `AWAY_GRACE` and `AWAY_SEAT_TIMEOUT` handle it.
+            if seat.away_since.is_none() {
+                seat.timeouts = seat.timeouts.saturating_add(1);
             }
+            if seat.timeouts >= IDLE_TIMEOUTS && seat.sitting_out_since.is_none() {
+                seat.sitting_out_since = Some(now);
+                self.push_log(format!("{name} is sitting out"));
+            }
+            let action = if to_call == 0 { Action::Check } else { Action::Fold };
+            self.take_action(idx, action, now);
+            return true;
         }
-        if let Some(at) = self.next_hand_at {
-            if now >= at {
-                self.start_hand(now);
-                return true;
-            }
+        if let Some(at) = self.next_hand_at
+            && now >= at
+        {
+            self.start_hand(now);
+            return true;
         }
         false
     }

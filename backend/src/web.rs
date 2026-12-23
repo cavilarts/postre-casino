@@ -249,7 +249,7 @@ async fn send_state(sender: &mut SplitSink<WebSocket, Message>, table: &TableHan
     let state = {
         let t = table.lock();
         ServerMsg::State {
-            state: t.view(Some(player), table.viewers(), Instant::now()),
+            state: Box::new(t.view(Some(player), table.viewers(), Instant::now())),
         }
     };
     send_json(sender, &state).await

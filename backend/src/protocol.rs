@@ -73,7 +73,9 @@ pub enum ClientMsg {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ServerMsg {
-    State { state: TableView },
+    // Boxed so the enum is the size of its small variants (clippy's
+    // large_enum_variant); serde serializes the box as the view itself.
+    State { state: Box<TableView> },
     Error { message: String },
 }
 
