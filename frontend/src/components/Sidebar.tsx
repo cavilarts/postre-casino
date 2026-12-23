@@ -24,14 +24,33 @@ const TAB =
  * Hand history and chat. Desktop shows both panels side by side in the column;
  * below `lg` (where the sidebar stacks under the table) they share one tabbed panel.
  */
+/** Within a line or so of the end counts as reading the newest entries. */
+function nearBottom(el: HTMLElement): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+}
+
 export function Sidebar(props: SidebarProps) {
   const [draft, setDraft] = createSignal("");
   const [tab, setTab] = createSignal<Tab>("chat");
   let logEl: HTMLDivElement | undefined;
   let chatEl: HTMLDivElement | undefined;
 
-  // Scroll to the newest entry whenever a list's contents change. Length alone stops
-  // changing once the server caps the list, and every state message is a fresh array.
+  // Whether each list was at its newest entry before the latest update. Kept from scroll
+  // events, because by the time an effect runs the new entries have already grown the list.
+  let followLog = true;
+  let followChat = true;
+  const onScroll = (event: Event) => {
+    const el = event.currentTarget as HTMLDivElement;
+    // A list hidden behind the other tab reports zero size; leave its state alone.
+    if (el.clientHeight === 0) return;
+    const atEnd = nearBottom(el);
+    if (el === logEl) followLog = atEnd;
+    else followChat = atEnd;
+  };
+
+  // Scroll to the newest entry when a list's contents change, unless the player has
+  // scrolled up to read. Length alone stops changing once the server caps the list,
+  // and every state message is a fresh array.
   let shownLog: string[] = [];
   let shownChat: ChatMessage[] = [];
   createEffect(
@@ -39,7 +58,7 @@ export function Sidebar(props: SidebarProps) {
     log => {
       if (sameEntries(log, shownLog)) return;
       shownLog = log;
-      if (logEl) logEl.scrollTop = logEl.scrollHeight;
+      if (logEl && followLog) logEl.scrollTop = logEl.scrollHeight;
     },
   );
   createEffect(
@@ -47,12 +66,14 @@ export function Sidebar(props: SidebarProps) {
     chat => {
       if (sameEntries(chat, shownChat, (a, b) => a.name === b.name && a.text === b.text && a.spectator === b.spectator)) return;
       shownChat = chat;
-      if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
+      if (chatEl && followChat) chatEl.scrollTop = chatEl.scrollHeight;
     },
   );
   // A list hidden behind the other tab can't scroll, so jump to its end when it is shown.
   createEffect(tab, current => {
     const el = current === "chat" ? chatEl : logEl;
+    if (current === "chat") followChat = true;
+    else followLog = true;
     if (el) el.scrollTop = el.scrollHeight;
   });
 
@@ -70,6 +91,8 @@ export function Sidebar(props: SidebarProps) {
     const text = draft().trim();
     if (!text || !props.onChat(text)) return;
     setDraft("");
+    // Show the player their own message when it comes back.
+    followChat = true;
   };
 
   return (
@@ -111,7 +134,7 @@ export function Sidebar(props: SidebarProps) {
         ]}
       >
         <h3 class={HEADING}>Hand history</h3>
-        <div class={SCROLL} ref={el => (logEl = el)}>
+        <div class={SCROLL} ref={el => (logEl = el)} onScroll={onScroll}>
           <For each={props.log}>{line => <div class="text-[#5a4426]">{line}</div>}</For>
         </div>
       </section>
@@ -128,7 +151,7 @@ export function Sidebar(props: SidebarProps) {
         <h3 class={HEADING}>
           Table chat <span class="text-xl text-[#7a6442]">{props.viewers} watching</span>
         </h3>
-        <div class={SCROLL} ref={el => (chatEl = el)}>
+        <div class={SCROLL} ref={el => (chatEl = el)} onScroll={onScroll}>
           {/* Messages have no id and every state message brings new objects, so match rows
               by position: an unchanged row keeps its node and any text selected in it. */}
           <For each={props.chat} keyed={false}>
